@@ -9,7 +9,7 @@ See [README.md](README.md) for the format and routing rules.
 
 ## Project (durable context & rationale)
 
-*(no entries yet)*
+- [tests-build-mirrors-root-forces](project/tests-build-mirrors-root-forces.md) — The standalone `tests` build mirrors the root `force(...)` lists; change both together.
 
 ## Reference (external systems)
 

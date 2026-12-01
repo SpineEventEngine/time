@@ -97,7 +97,6 @@ buildscript {
                     io.spine.dependency.local.Time.lib(versionToPublish),
                     io.spine.dependency.local.Time.javaExtensions(versionToPublish),
                     io.spine.dependency.local.Logging.lib,
-                    io.spine.dependency.local.Logging.middleware,
                     io.spine.dependency.local.Validation.runtime,
                     io.spine.dependency.local.Compiler.api,
                     io.spine.dependency.local.Compiler.gradleApi,
@@ -124,7 +123,6 @@ buildscript {
                     toolBase.psiJava,
                     toolBase.rootGradlePlugins,
                     toolBase.gradlePluginApi,
-                    toolBase.gradlePluginApiTestFixtures,
                     toolBase.jvmToolPlugins,
                     toolBase.protobufSetupPlugins,
                 )
@@ -188,7 +186,6 @@ configurations {
                 Base.environment,
                 Base.format,
                 Logging.lib,
-                Logging.middleware,
                 Logging.testLib,
                 TestLib.lib,
                 Validation.runtime,

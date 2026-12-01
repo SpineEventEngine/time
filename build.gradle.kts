@@ -115,7 +115,6 @@ buildscript {
                     io.spine.dependency.local.Time.lib,
                     io.spine.dependency.local.Time.javaExtensions,
                     logging.lib,
-                    logging.middleware,
                     validation.runtime,
                     // `module.gradle.kts` forces the rest of the tool-base
                     // artifacts for project configurations; only the ones
@@ -140,7 +139,6 @@ buildscript {
                     toolBase.psiJava,
                     toolBase.rootGradlePlugins,
                     toolBase.gradlePluginApi,
-                    toolBase.gradlePluginApiTestFixtures,
                     toolBase.jvmTools,
                     toolBase.jvmToolPlugins,
                     toolBase.protobufSetupPlugins,
@@ -237,7 +235,6 @@ allprojects {
                     // and `failOnVersionConflict()` surfaces any gap loudly.
                     ToolBase.code,
                     Logging.lib,
-                    Logging.middleware,
                     Dokka.BasePlugin.lib,
                     Validation.runtime,
                     Validation.javaBundle,

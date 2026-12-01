@@ -28,7 +28,6 @@ package io.spine.tools.time.validation.java
 
 import com.google.auto.service.AutoService
 import com.google.protobuf.Timestamp
-import io.spine.core.External
 import io.spine.core.Subscribe
 import io.spine.core.Where
 import io.spine.protobuf.unpack
@@ -117,7 +116,7 @@ internal class WhenReaction : Reaction<FieldOptionDiscovered>() {
 
     @React
     override fun whenever(
-        @External @Where(field = OPTION_NAME, equals = WhenOption.NAME)
+        @Where(field = OPTION_NAME, equals = WhenOption.NAME)
         event: FieldOptionDiscovered
     ): EitherOf2<WhenFieldDiscovered, NoReaction> {
         val field = event.subject
