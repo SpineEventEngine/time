@@ -34,5 +34,5 @@ Role in the org: a **library** with a companion **Gradle plugin**.
 Read [`.agents/guidelines/jvm-project.md`](../.agents/guidelines/jvm-project.md)
 for build stack, coding style, tests, and versioning.
 
-[java-time]: https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/time/package-summary.html
+[java-time]: https://cr.openjdk.org/~iris/se/17/latestSpec/api/java.base/java/time/package-summary.html
 [kotlinx-datetime]: https://github.com/Kotlin/kotlinx-datetime
