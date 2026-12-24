@@ -24,6 +24,10 @@ plugins {
     id(coreJvmCompiler.pluginId)
 }
 
+// This module extends the Validation compiler, so it is neither a client nor a server.
+// Discard the default `SERVER` kind, so that the plugin adds no CoreJvm library.
+spine.coreJvm.module.kind.unsetConvention()
+
 group = "io.spine.tools"
 
 dependencies {

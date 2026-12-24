@@ -27,6 +27,10 @@ plugins {
 
 apply<IncrementGuard>()
 
+// This module provides data types only, so it is neither a client nor a server.
+// Discard the default `SERVER` kind, so that the plugin adds no CoreJvm library.
+spine.coreJvm.module.kind.unsetConvention()
+
 dependencies {
     ksp(AutoServiceKsp.processor)
     api(Base.lib)
