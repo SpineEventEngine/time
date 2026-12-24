@@ -24,6 +24,21 @@ import org.gradle.api.provider.Property
 public abstract class TimeGradleExtension @Inject public constructor(project: Project) {
 
     /**
+     * Tells if the plugin should add the Time libraries to the project.
+     *
+     * If `false`, the plugin adds neither `spine-time` nor the libraries enabled by
+     * [useJavaExtensions], [useKotlinExtensions], and [useTestLib], whatever their values are.
+     * The dependencies declared by the project itself are not affected.
+     *
+     * Turn this property off in a module that does not use Spine Time, so that the library
+     * does not get into the published POM of the module.
+     *
+     * Default value is `true`.
+     */
+    public val addLibraries: Property<Boolean> =
+        project.objects.property(Boolean::class.java)
+
+    /**
      * Tells if the `spine-time-java` module should be added as a dependency.
      *
      * Default value is `false`.
@@ -49,6 +64,7 @@ public abstract class TimeGradleExtension @Inject public constructor(project: Pr
         project.objects.property(Boolean::class.java)
 
     init {
+        addLibraries.convention(true)
         useJavaExtensions.convention(false)
         useKotlinExtensions.convention(false)
         useTestLib.convention(false)
