@@ -15,4 +15,4 @@
 /**
  * The version of this library for publishing.
  */
-extra.set("versionToPublish", "2.0.0-M1")
+extra.set("versionToPublish", "2.0.0-M2-SNAPSHOT.001")
