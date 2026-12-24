@@ -117,6 +117,32 @@ internal class VersionGroupsIgTest {
         }
 
         @Test
+        fun `look for the same versions only once, until they pass`() {
+            setVersions(lib = OLD, plugin = NEW)
+            list(module = "plugin", version = NEW, repository = remote)
+            gradle("checkVersionIncrement").buildAndFail()
+
+            // A failure is not remembered.
+            list(module = "plugin", version = OLD, repository = remote)
+            gradle("checkVersionIncrement").build()
+
+            // The repository is not queried again, even if other code changes.
+            list(module = "plugin", version = NEW, repository = remote)
+            write("plugin/src/main/resources/code.txt", "new")
+            gradle("checkVersionIncrement").build()
+
+            // The CI builds query it always.
+            gradle("checkVersionIncrement", env = mapOf("GITHUB_EVENT_NAME" to "pull_request"))
+                .buildAndFail().output shouldContain "is published already"
+
+            // A new version is looked for.
+            list(module = "lib", version = NEW, repository = remote)
+            setVersions(lib = NEW, plugin = NEW)
+            gradle("checkVersionIncrement").buildAndFail().output shouldContain
+                    "of `io/spine/sample/lib` is published already"
+        }
+
+        @Test
         fun `accept changes in a module which publishes nothing`() {
             write("docs/build.gradle.kts", "// New.")
             write("docs/src/main/resources/page.md", "new")

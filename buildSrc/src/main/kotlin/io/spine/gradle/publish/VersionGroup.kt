@@ -84,6 +84,9 @@ data class VersionGroup(
  *  - before [PublicationState] in a build of a push, so that `Publish` fails instead of leaving
  *    changed code unpublished. This happens if two pull requests set the same version.
  *
+ * The task also verifies that new versions are not published yet. A local build queries
+ * the remote repository for this only once for the same versions. The CI builds always do.
+ *
  * @param groups The groups of the published modules.
  * @param unpublished The names of the modules without Maven publications, such as those with
  *   documentation or integration tests. A name covers the modules nested in the named one too,
@@ -254,6 +257,10 @@ private fun Project.registerCheck(
     }
     baseRequired.set(System.getenv("VERSION_GUARD") == "true")
     publishing.set(onPush)
+    // The CI builds always query the repositories.
+    if (!Build.ci && !providers.environmentVariable("GITHUB_EVENT_NAME").isPresent) {
+        verified.set(layout.projectDirectory.file(".gradle/spine/verified-versions.txt"))
+    }
     this.states.set(provider {
         // The coordinates of publications are configured in `afterEvaluate` blocks.
         groups.zip(states).map { (group, state) ->

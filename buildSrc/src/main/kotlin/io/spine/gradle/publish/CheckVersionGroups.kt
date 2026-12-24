@@ -22,10 +22,12 @@ import java.net.URI
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.LocalState
 import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
@@ -84,6 +86,16 @@ abstract class CheckVersionGroups : DefaultTask() {
     internal abstract val states: ListProperty<GroupState>
 
     /**
+     * The file with the versions that passed the last check against the remote repositories.
+     *
+     * While they stay the same, the repositories are not queried again. If absent,
+     * the repositories are queried each time.
+     */
+    @get:LocalState
+    @get:Optional
+    abstract val verified: RegularFileProperty
+
+    /**
      * Fails the build if a group violates the [rules][GroupRules].
      */
     @TaskAction
@@ -95,11 +107,14 @@ abstract class CheckVersionGroups : DefaultTask() {
                         " Ensure the workflow fetches the base branch before this check."
             )
         }
-        val violations = GroupRules(
+        val rules = GroupRules(
             changesIn = { paths -> base?.let { changedFiles(it, paths) }.orEmpty() },
             isPublished = ::isPublished,
             publishing = publishing.get()
-        ).violationsIn(states.get())
+        )
+        val groups = states.get()
+        val violations = rules.versionViolationsIn(groups)
+            .ifEmpty { publicationViolationsIn(groups, rules) }
         if (violations.isNotEmpty()) {
             throw GradleException(
                 violations.joinToString("\n") +
@@ -107,6 +122,31 @@ abstract class CheckVersionGroups : DefaultTask() {
                         " To disable this check, run Gradle with `-x $name`."
             )
         }
+    }
+
+    /**
+     * Applies the [rules] which need the remote repositories, unless the [groups] have
+     * passed them already.
+     */
+    private fun publicationViolationsIn(
+        groups: List<GroupState>,
+        rules: GroupRules
+    ): List<String> {
+        val file = verified.orNull?.asFile
+        // The base version matters, too. When it reaches the current one, i.e., the changes
+        // are merged, the version is expected to be published rather than not to be.
+        val current = groups.joinToString("\n") {
+            "${it.property}: ${it.baseVersion} -> ${it.version}, ${it.artifacts}"
+        }
+        if (file != null && file.exists() && file.readText() == current) {
+            return emptyList()
+        }
+        val violations = rules.publicationViolationsIn(groups)
+        if (file != null && violations.isEmpty()) {
+            file.parentFile.mkdirs()
+            file.writeText(current)
+        }
+        return violations
     }
 
     /**
@@ -188,16 +228,32 @@ internal class GroupRules(
 ) {
 
     /**
-     * Obtains the descriptions of violations of the rules, or an empty list if there are none.
+     * Obtains the descriptions of violations which do not depend on what is published,
+     * or an empty list if there are none.
      */
-    fun violationsIn(groups: List<GroupState>): List<String> = groups.flatMap { group ->
+    fun versionViolationsIn(groups: List<GroupState>): List<String> = groups.flatMap { group ->
         if (group.advanced) {
-            val used = groups.find { it.property == group.uses }
-            violationsOfVersion(group) + used?.let { violationsOfUse(group, it) }.orEmpty()
+            violationsOfIncrement(group) + violationsOfRelease(group, groups.usedBy(group))
         } else {
-            violationsOfCode(group) + violationsOfPublishing(group)
+            violationsOfCode(group)
         }
     }
+
+    /**
+     * Obtains the descriptions of violations found by looking for published artifacts,
+     * or an empty list if there are none.
+     */
+    fun publicationViolationsIn(groups: List<GroupState>): List<String> = groups.flatMap { group ->
+        when {
+            publishing -> if (group.advanced) emptyList() else violationsOfPublishing(group)
+            group.advanced ->
+                violationsOfNovelty(group) + violationsOfUse(group, groups.usedBy(group))
+            else -> emptyList()
+        }
+    }
+
+    private fun List<GroupState>.usedBy(group: GroupState): GroupState? =
+        find { it.property == group.uses }
 
     private fun violationsOfCode(group: GroupState): List<String> {
         val changes = changesIn(group.sources)
@@ -211,53 +267,48 @@ internal class GroupRules(
         )
     }
 
-    private fun violationsOfPublishing(group: GroupState): List<String> =
-        if (publishing) {
-            unpublished(group).map {
-                "`${group.property}` does not advance, but its version `${group.version}`" +
-                        " of `$it` is not published. Re-run the failed `Publish` workflow of" +
-                        " the commit that set the version, or increment the version."
-            }
-        } else {
-            emptyList()
+    private fun violationsOfIncrement(group: GroupState): List<String> {
+        val base = group.baseVersion
+        if (base == null || IncrementGuard.isIncrement(group.version, base)) {
+            return emptyList()
         }
+        return listOf(
+            "`${group.property}` must be greater than `$base`, but it is `${group.version}`."
+        )
+    }
+
+    private fun violationsOfRelease(group: GroupState, used: GroupState?): List<String> {
+        if (used == null || group.version.isSnapshot() || !used.version.isSnapshot()) {
+            return emptyList()
+        }
+        return listOf(
+            "`${group.property}` is a release version `${group.version}`, but its modules use" +
+                    " the snapshot `${used.version}` set by `${used.property}`."
+        )
+    }
+
+    private fun violationsOfPublishing(group: GroupState): List<String> =
+        unpublished(group).map {
+            "`${group.property}` does not advance, but its version `${group.version}`" +
+                    " of `$it` is not published. Re-run the failed `Publish` workflow of" +
+                    " the commit that set the version, or increment the version."
+        }
+
+    private fun violationsOfNovelty(group: GroupState): List<String> =
+        group.artifacts.filter { isPublished(it, group.version) }.map {
+            "`${group.property}`: the version `${group.version}` of `$it` is published already."
+        }
+
+    private fun violationsOfUse(group: GroupState, used: GroupState?): List<String> {
+        if (used == null || used.advanced) {
+            return emptyList()
+        }
+        return unpublished(used).map {
+            "`${group.property}` advances, but its modules use the version" +
+                    " `${used.version}` of `$it`, which is not published."
+        }
+    }
 
     private fun unpublished(group: GroupState): List<String> =
         group.artifacts.filterNot { isPublished(it, group.version) }
-
-    private fun violationsOfVersion(group: GroupState): List<String> = buildList {
-        val base = group.baseVersion
-        if (base != null && !IncrementGuard.isIncrement(group.version, base)) {
-            add(
-                "`${group.property}` must be greater than `$base`," +
-                        " but it is `${group.version}`."
-            )
-        }
-        if (!publishing) {
-            group.artifacts.filter { isPublished(it, group.version) }.forEach {
-                add(
-                    "`${group.property}`: the version `${group.version}` of `$it`" +
-                            " is published already."
-                )
-            }
-        }
-    }
-
-    private fun violationsOfUse(group: GroupState, used: GroupState): List<String> = buildList {
-        if (!group.version.isSnapshot() && used.version.isSnapshot()) {
-            add(
-                "`${group.property}` is a release version `${group.version}`, but its modules use" +
-                        " the snapshot `${used.version}` set by `${used.property}`."
-            )
-        }
-        // If the build is publishing, the used group reports this itself.
-        if (!used.advanced && !publishing) {
-            unpublished(used).forEach {
-                add(
-                    "`${group.property}` advances, but its modules use the version" +
-                            " `${used.version}` of `$it`, which is not published."
-                )
-            }
-        }
-    }
 }

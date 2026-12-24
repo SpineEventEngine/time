@@ -144,12 +144,16 @@ internal class GroupRulesSpec {
 
     private fun publish(vararg groups: GroupState): List<String> = violationsIn(groups, true)
 
-    private fun violationsIn(groups: Array<out GroupState>, publishing: Boolean): List<String> =
-        GroupRules(
+    private fun violationsIn(groups: Array<out GroupState>, publishing: Boolean): List<String> {
+        val rules = GroupRules(
             changesIn = { sources -> sources.filter { it in changed } },
             isPublished = { artifact, version -> "$artifact:$version" in published },
             publishing = publishing
-        ).violationsIn(groups.toList())
+        )
+        return groups.toList().let {
+            rules.versionViolationsIn(it) + rules.publicationViolationsIn(it)
+        }
+    }
 }
 
 private const val OLD = "2.0.0-M2-SNAPSHOT.001"
