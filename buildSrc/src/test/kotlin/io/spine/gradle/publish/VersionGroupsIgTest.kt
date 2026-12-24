@@ -29,7 +29,7 @@ import org.junit.jupiter.api.io.TempDir
  *
  * The `lib` module belongs to one group, and `plugin` to another one. The base version of
  * both is in the directory serving as the remote Maven repository. The `docs` module publishes
- * nothing, and belongs to no group.
+ * nothing, and is listed as unpublished.
  *
  * The builds run without the `CI` variable. See [IncrementGuardIgTest] for why it must be so.
  */
@@ -111,6 +111,41 @@ internal class VersionGroupsIgTest {
         }
 
         @Test
+        fun `take modules nested in an unpublished one for unpublished, unless in a group`() {
+            write("settings.gradle.kts", """
+                rootProject.name = "grouped"
+                include("lib", "plugin", "docs", "docs:sample")
+                """)
+            write("docs/sample/build.gradle.kts", "")
+            val script = projectDir.resolve("build.gradle.kts")
+            val published = "subprojects.filter { it.name != \"docs\" }"
+            val content = script.readText()
+
+            script.writeText(
+                content.replace(published, "listOf(project(\":lib\"), project(\":plugin\"))")
+            )
+            gradle("help").build()
+
+            // The nested module is published now.
+            script.writeText(
+                content.replace("setOf(\"plugin\")", "setOf(\"plugin\", \"docs:sample\")")
+            )
+            gradle("help").build()
+        }
+
+        @Test
+        fun `publish all groups if the base has no version file`() {
+            git("rm", "--quiet", "--cached", "version.gradle.kts")
+            commitStaged()
+            git("update-ref", "refs/remotes/origin/master", "HEAD")
+            setVersions(lib = NEW, plugin = NEW)
+
+            gradle("publishToMavenLocal").build()
+
+            publishedIn(mavenLocal) shouldBe setOf("lib:$NEW", "plugin:$NEW")
+        }
+
+        @Test
         fun `give the groups their versions, and other projects that of the first group`() {
             setVersions(lib = NEW, plugin = OLD)
 
@@ -162,24 +197,51 @@ internal class VersionGroupsIgTest {
     inner class `reject a declaration` {
 
         @Test
-        fun `leaving a published module out of the groups`() =
-            assertRejected("modules = setOf(\"plugin\"), uses = \"runtimeVersion\"",
-                "modules = setOf()", "must belong to a version group: `:plugin`.")
+        fun `not mentioning a module, and tell what to do`() =
+            assertRejected("setOf(\"docs\")", "setOf()",
+                "does not mention: `:docs`", "add it to `unpublished`")
 
         @Test
-        fun `with a module in two groups`() =
-            assertRejected("setOf(\"plugin\")",
-                "setOf(\"plugin\", \"lib\")", "one version group only: `:lib`")
+        fun `with a module mentioned twice`() {
+            val message = "either in one version group, or in `unpublished`: `:lib`"
+            assertRejected("setOf(\"plugin\")", "setOf(\"plugin\", \"lib\")", message)
+            assertRejected("setOf(\"docs\")", "setOf(\"docs\", \"lib\")", message)
+        }
+
+        @Test
+        fun `not matching the publications of modules`() {
+            val script = projectDir.resolve("build.gradle.kts")
+            script.writeText(
+                script.readText()
+                    .replace("setOf(\"lib\")", "setOf(\"docs\")")
+                    .replace("unpublished = setOf(\"docs\")", "unpublished = setOf(\"lib\")")
+            )
+            gradle("help").buildAndFail().output shouldContain
+                    "with Maven publications are in no version group: `:lib`"
+
+            script.writeText(
+                script.readText().replace("it.name != \"docs\"", "it.name == \"plugin\"")
+            )
+            gradle("help").buildAndFail().output shouldContain
+                    "version groups have no Maven publications: `:docs`"
+        }
 
         @Test
         fun `using an undeclared group`() =
             assertRejected("uses = \"runtimeVersion\"",
                 "uses = \"runtime\"", "uses `runtime`, which is not declared")
 
-        private fun assertRejected(original: String, replacement: String, message: String) {
+        private fun assertRejected(
+            original: String,
+            replacement: String,
+            vararg messages: String
+        ) {
             val script = projectDir.resolve("build.gradle.kts")
-            script.writeText(script.readText().replace(original, replacement))
-            gradle("help").buildAndFail().output shouldContain message
+            val content = script.readText()
+            script.writeText(content.replace(original, replacement))
+            val output = gradle("help").buildAndFail().output
+            messages.forEach { output shouldContain it }
+            script.writeText(content)
         }
     }
 
@@ -328,7 +390,8 @@ internal class VersionGroupsIgTest {
 
             versionGroups(
                 VersionGroup("runtimeVersion", modules = setOf("lib")),
-                VersionGroup("pluginsVersion", modules = setOf("plugin"), uses = "runtimeVersion")
+                VersionGroup("pluginsVersion", modules = setOf("plugin"), uses = "runtimeVersion"),
+                unpublished = setOf("docs")
             )
 
             tasks.register<PublicationState>("publicationState") {
@@ -382,6 +445,10 @@ internal class VersionGroupsIgTest {
 
     private fun commit() {
         git("add", "--all")
+        commitStaged()
+    }
+
+    private fun commitStaged() {
         git(
             "-c", "user.name=Test", "-c", "user.email=test@example.com",
             "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",

@@ -40,6 +40,7 @@ If both parts change, both versions must advance. If neither does, nothing is pu
 There is **no `versionToPublish`**, not even as an alias.
 
 `validation-tests` publishes nothing, so it belongs to no part, and its changes need no bump.
+Every module must be in a part or in the `unpublished` list, so that a new one is not forgotten.
 The same will apply to `docs` and the test modules of `validation`.
 
 *Code of a part* is `src/main` and `build.gradle.kts` of its modules. Tests, docs, and

@@ -50,15 +50,18 @@ data class VersionGroup(
  * ```kotlin
  * versionGroups(
  *     VersionGroup("runtimeVersion", modules = setOf("lib")),
- *     VersionGroup("pluginsVersion", modules = setOf("gradle-plugin"), uses = "runtimeVersion")
+ *     VersionGroup("pluginsVersion", modules = setOf("gradle-plugin"), uses = "runtimeVersion"),
+ *     unpublished = setOf("docs", "tests")
  * )
  * ```
  *
  * Call it after `version.gradle.kts` is applied to this project.
  *
- * A module without Maven publications, such as the one with documentation or integration tests,
- * may stay out of the groups. Its changes do not require a new version. Such modules, and
- * this project itself, get the version of the first group.
+ * Every module with a build file must be either in one of the groups, or in [unpublished].
+ * Otherwise, the build fails, so that nobody forgets to decide on a newly added module.
+ *
+ * Changes of unpublished modules do not require a new version. Such modules, and this project
+ * itself, get the version of the first group.
  *
  * ### What is published
  *
@@ -81,17 +84,23 @@ data class VersionGroup(
  *  - before [PublicationState] in a build of a push, so that `Publish` fails instead of leaving
  *    changed code unpublished. This happens if two pull requests set the same version.
  *
+ * @param groups The groups of the published modules.
+ * @param unpublished The names of the modules without Maven publications, such as those with
+ *   documentation or integration tests. A name covers the modules nested in the named one too,
+ *   unless they are in one of the [groups].
  * @throws IllegalArgumentException if this is not the root project, if no group is given,
- *   if a module belongs to several groups, or if a group [uses][VersionGroup.uses]
- *   an undeclared one.
- * @throws GradleException once the projects are evaluated, if a module with Maven publications
- *   belongs to no group.
+ *   if a module is mentioned several times, or is not mentioned, or if a group
+ *   [uses][VersionGroup.uses] an undeclared one.
+ * @throws IllegalStateException if `version.gradle.kts` cannot be read from the base commit
+ *   for a reason other than its absence there.
+ * @throws GradleException once the projects are evaluated, if a module of a group has no Maven
+ *   publications, or if an unpublished one has them.
  */
-fun Project.versionGroups(vararg groups: VersionGroup) {
+fun Project.versionGroups(vararg groups: VersionGroup, unpublished: Set<String> = emptySet()) {
     require(this == rootProject) { "Version groups must be declared in the root project." }
     require(groups.isNotEmpty()) { "At least one version group must be declared." }
     checkUses(groups.toList())
-    checkModules(groups.toList())
+    checkModules(groups.toList(), unpublished)
 
     val git = Git(rootDir, providers)
     val base = VersionBase({ providers.environmentVariable(it).orNull }, git).find()
@@ -139,24 +148,62 @@ private fun checkUses(groups: List<VersionGroup>) {
     }
 }
 
-private fun Project.checkModules(groups: List<VersionGroup>) {
+/**
+ * Verifies that each module is either in one of the [groups], or [unpublished].
+ */
+private fun Project.checkModules(groups: List<VersionGroup>, unpublished: Set<String>) {
     val grouped = groups.flatMap { it.modules }.map { project(it).path }
-    val repeated = grouped.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+    val excluded = unpublished.map { project(it).path }
+    val repeated = (grouped + excluded).groupingBy { it }.eachCount().filterValues { it > 1 }.keys
     require(repeated.isEmpty()) {
-        "Modules must belong to one version group only: ${repeated.joinToString { "`$it`" }}."
+        "Modules must be either in one version group, or in `unpublished`: ${repeated.quoted()}."
     }
+    val undecided = subprojects.filter { it.buildFile.exists() }
+        .map { it.path }
+        .filter { path ->
+            path !in grouped && excluded.none { path == it || path.startsWith("$it:") }
+        }
+    require(undecided.isEmpty()) {
+        """
+        `versionGroups` in the root `build.gradle.kts` does not mention: ${undecided.quoted()}.
+        For each of these modules, do one of the following:
+         - If the module is published, add it to `modules` of one of the version groups:
+           ${groups.map { it.versionProperty }.quoted()}. Also, configure its publishing.
+         - If it is not published, e.g., has only tests or documentation, add it to `unpublished`.
+        """.trimIndent()
+    }
+    checkPublications(grouped.toSet())
+}
+
+/**
+ * Verifies that the modules with the [grouped] paths, and only they, have Maven publications.
+ */
+private fun Project.checkPublications(grouped: Set<String>) {
     // The publications may be added in `afterEvaluate` blocks.
     gradle.projectsEvaluated {
-        val missing = subprojects.filter { it.mavenPublications().isNotEmpty() }
-            .map { it.path } - grouped.toSet()
+        val published = subprojects.filter { it.mavenPublications().isNotEmpty() }
+            .map { it.path }
+            .toSet()
+        val unexpected = published - grouped
+        if (unexpected.isNotEmpty()) {
+            throw GradleException(
+                "Modules with Maven publications are in no version group: ${unexpected.quoted()}." +
+                        " Move them from `unpublished` to a group, or do not configure" +
+                        " their publishing."
+            )
+        }
+        val missing = grouped - published
         if (missing.isNotEmpty()) {
             throw GradleException(
-                "Published modules must belong to a version group:" +
-                        " ${missing.joinToString { "`$it`" }}."
+                "Modules of version groups have no Maven publications: ${missing.quoted()}." +
+                        " Configure their publishing, e.g., in `spinePublishing`," +
+                        " or list them as `unpublished`."
             )
         }
     }
 }
+
+private fun Iterable<String>.quoted(): String = joinToString { "`$it`" }
 
 /**
  * Tells whether this is a GitHub Actions build of a push.

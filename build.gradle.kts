@@ -246,7 +246,8 @@ versionGroups(
         "pluginsVersion",
         modules = setOf("gradle-plugin", "validation"),
         uses = "runtimeVersion"
-    )
+    ),
+    unpublished = setOf("validation-tests")
 )
 
 gradle.projectsEvaluated {
