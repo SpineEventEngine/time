@@ -83,26 +83,38 @@ public class TimeGradlePlugin : LibraryPlugin<TimeGradleExtension>(
 private const val TEST_IMPLEMENTATION = "testImplementation"
 
 /**
- * Adds the dependencies after the project is evaluated, so that the declarations made in
+ * Adds the Time libraries after the project is evaluated, so that the declarations made in
  * the `dependencies` block and the values set in [TimeGradleExtension] are taken into account.
- *
- * The runtime library goes first because the versions of the optional ones may depend on it.
  */
 private fun Project.configureTime() {
     afterEvaluate {
-        if (!timeExtension.addLibraries.get()) {
-            return@afterEvaluate
-        }
-        addDependency(TimeLibrary.runtime)
-        if (timeExtension.useJavaExtensions.get()) {
-            addDependency(TimeLibrary.javaExtensions)
-        }
-        if (timeExtension.useKotlinExtensions.get()) {
-            addDependency(TimeLibrary.kotlinExtensions)
-        }
-        if (timeExtension.useTestLib.get()) {
-            addDependency(TimeLibrary.testLib, TEST_IMPLEMENTATION)
-        }
+        addTimeLibraries()
+    }
+}
+
+/**
+ * Adds the Time libraries selected in [TimeGradleExtension] to the dependencies of this project.
+ *
+ * Does nothing if [TimeGradleExtension.addLibraries] is `false`.
+ *
+ * The runtime library goes first because the versions of the optional ones may depend on it.
+ *
+ * This function must be called when the project is already evaluated. Otherwise, it may miss
+ * the settings of the extension and the libraries declared by the project.
+ */
+private fun Project.addTimeLibraries() {
+    if (!timeExtension.addLibraries.get()) {
+        return
+    }
+    addDependency(TimeLibrary.runtime)
+    if (timeExtension.useJavaExtensions.get()) {
+        addDependency(TimeLibrary.javaExtensions)
+    }
+    if (timeExtension.useKotlinExtensions.get()) {
+        addDependency(TimeLibrary.kotlinExtensions)
+    }
+    if (timeExtension.useTestLib.get()) {
+        addDependency(TimeLibrary.testLib, TEST_IMPLEMENTATION)
     }
 }
 
