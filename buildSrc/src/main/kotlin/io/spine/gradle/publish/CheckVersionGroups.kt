@@ -37,7 +37,7 @@ import org.gradle.work.DisableCachingByDefault
  *
  * @see GroupRules
  */
-@DisableCachingByDefault(because = "Queries a remote Maven repository and produces no outputs.")
+@DisableCachingByDefault(because = "Depends on the state of Git and of remote Maven repositories.")
 abstract class CheckVersionGroups : DefaultTask() {
 
     /**
@@ -86,14 +86,15 @@ abstract class CheckVersionGroups : DefaultTask() {
     internal abstract val states: ListProperty<GroupState>
 
     /**
-     * The file with the versions that passed the last check against the remote repositories.
+     * The record of the last check passed against the remote repositories: the versions of
+     * the groups, their base versions, their artifacts, and the URLs of the repositories.
      *
-     * While they stay the same, the repositories are not queried again. If absent,
-     * the repositories are queried each time.
+     * While these stay the same, the repositories are not queried again. If the property
+     * is not set, the repositories are queried each time.
      */
     @get:LocalState
     @get:Optional
-    abstract val verified: RegularFileProperty
+    abstract val verifiedVersions: RegularFileProperty
 
     /**
      * Fails the build if a group violates the [rules][GroupRules].
@@ -114,7 +115,7 @@ abstract class CheckVersionGroups : DefaultTask() {
         )
         val groups = states.get()
         val violations = rules.versionViolationsIn(groups)
-            .ifEmpty { publicationViolationsIn(groups, rules) }
+            .ifEmpty { checkPublicationsOnce(groups, rules) }
         if (violations.isNotEmpty()) {
             throw GradleException(
                 violations.joinToString("\n") +
@@ -125,19 +126,14 @@ abstract class CheckVersionGroups : DefaultTask() {
     }
 
     /**
-     * Applies the [rules] which need the remote repositories, unless the [groups] have
+     * Applies the [rules] that need the remote repositories, unless the [groups] have
      * passed them already.
+     *
+     * If no group advances, a local build makes no queries, so there is nothing to remember.
      */
-    private fun publicationViolationsIn(
-        groups: List<GroupState>,
-        rules: GroupRules
-    ): List<String> {
-        val file = verified.orNull?.asFile
-        // The base version matters, too. When it reaches the current one, i.e., the changes
-        // are merged, the version is expected to be published rather than not to be.
-        val current = groups.joinToString("\n") {
-            "${it.property}: ${it.baseVersion} -> ${it.version}, ${it.artifacts}"
-        }
+    private fun checkPublicationsOnce(groups: List<GroupState>, rules: GroupRules): List<String> {
+        val file = verifiedVersions.orNull?.asFile?.takeIf { groups.any { it.advanced } }
+        val current = describe(groups)
         if (file != null && file.exists() && file.readText() == current) {
             return emptyList()
         }
@@ -147,6 +143,19 @@ abstract class CheckVersionGroups : DefaultTask() {
             file.writeText(current)
         }
         return violations
+    }
+
+    /**
+     * Lists everything that affects the outcome of the queries, except for what is published.
+     *
+     * The base versions are among them. When the base version reaches the current one, i.e.,
+     * the changes are merged, the version is expected to be published rather than not to be.
+     */
+    private fun describe(groups: List<GroupState>): String {
+        val repositories = "snapshots: ${snapshots.get()}\nreleases: ${releases.get()}\n"
+        return repositories + groups.joinToString("\n") {
+            "${it.property}: ${it.baseVersion} -> ${it.version}, uses ${it.uses}, ${it.artifacts}"
+        }
     }
 
     /**
@@ -165,7 +174,7 @@ abstract class CheckVersionGroups : DefaultTask() {
     /**
      * Tells if the [artifact] has the given [version] published.
      *
-     * Makes one request, as the version tells which of the repositories it is published to.
+     * Queries only one repository, as the version tells which one it is published to.
      */
     private fun isPublished(artifact: String, version: String): Boolean {
         val repository = if (version.isSnapshot()) snapshots.get() else releases.get()
@@ -228,7 +237,7 @@ internal class GroupRules(
 ) {
 
     /**
-     * Obtains the descriptions of violations which do not depend on what is published,
+     * Obtains the descriptions of violations that do not depend on what is published,
      * or an empty list if there are none.
      */
     fun versionViolationsIn(groups: List<GroupState>): List<String> = groups.flatMap { group ->
@@ -245,8 +254,8 @@ internal class GroupRules(
      */
     fun publicationViolationsIn(groups: List<GroupState>): List<String> = groups.flatMap { group ->
         when {
-            publishing -> if (group.advanced) emptyList() else violationsOfPublishing(group)
-            group.advanced ->
+            publishing && !group.advanced -> violationsOfPublishing(group)
+            !publishing && group.advanced ->
                 violationsOfNovelty(group) + violationsOfUse(group, groups.usedBy(group))
             else -> emptyList()
         }

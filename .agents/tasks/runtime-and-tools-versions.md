@@ -92,6 +92,10 @@ merge. Two more checks run when the tools advance:
 - a `runtimeVersion` that did not advance must exist in the registry;
 - a release `toolsVersion` requires a release `runtimeVersion`.
 
+Each version is looked for only in the repository it is published to, snapshots or releases.
+A local build does not look again until something in the last passed check changes, such as
+a version. The check is recorded in `.gradle/spine/verified-versions.txt`. CI builds always look.
+
 On a push, `publicationState` depends on the check, so `Publish` fails if:
 
 - code changed, but its version did not. This happens when two PRs set the same version;

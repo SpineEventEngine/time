@@ -84,8 +84,11 @@ data class VersionGroup(
  *  - before [PublicationState] in a build of a push, so that `Publish` fails instead of leaving
  *    changed code unpublished. This happens if two pull requests set the same version.
  *
- * The task also verifies that new versions are not published yet. A local build queries
- * the remote repository for this only once for the same versions. The CI builds always do.
+ * The task also verifies that new versions are not published yet, and that the versions
+ * they use are. A build of a push checks instead that the versions that do not advance are
+ * published. A local build does not query the remote repository again until something in
+ * the last passed check changes, such as a version. To make it query again, delete
+ * `.gradle/spine/verified-versions.txt`. The CI builds always query.
  *
  * @param groups The groups of the published modules.
  * @param unpublished The names of the modules without Maven publications, such as those with
@@ -259,7 +262,7 @@ private fun Project.registerCheck(
     publishing.set(onPush)
     // The CI builds always query the repositories.
     if (!Build.ci && !providers.environmentVariable("GITHUB_EVENT_NAME").isPresent) {
-        verified.set(layout.projectDirectory.file(".gradle/spine/verified-versions.txt"))
+        verifiedVersions.set(layout.projectDirectory.file(VERIFIED_VERSIONS))
     }
     this.states.set(provider {
         // The coordinates of publications are configured in `afterEvaluate` blocks.
@@ -283,3 +286,8 @@ private fun Project.disablePublishing() {
     tasks.named { it == PluginPortal.uploadTaskName || it == publishApiDocs }
         .configureEach { enabled = false }
 }
+
+/**
+ * The path to the [record][CheckVersionGroups.verifiedVersions] of the last passed check.
+ */
+private const val VERIFIED_VERSIONS = ".gradle/spine/verified-versions.txt"

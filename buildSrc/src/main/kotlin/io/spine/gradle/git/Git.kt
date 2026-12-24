@@ -27,7 +27,7 @@ import org.gradle.api.provider.ProviderFactory
  * val commit = Git(rootDir).execute("rev-parse", "HEAD").trim()
  * ```
  *
- * The commands used in several places have their own methods.
+ * Common commands, such as `clone` and `commit`, have their own methods.
  *
  * @param workingDir The directory in which the commands are executed.
  * @param providers Must be given when executing commands at configuration time. See [Cli].

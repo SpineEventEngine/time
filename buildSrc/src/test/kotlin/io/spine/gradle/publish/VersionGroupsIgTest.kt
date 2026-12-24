@@ -117,7 +117,7 @@ internal class VersionGroupsIgTest {
         }
 
         @Test
-        fun `look for the same versions only once, until they pass`() {
+        fun `not look for the same versions again once they pass`() {
             setVersions(lib = OLD, plugin = NEW)
             list(module = "plugin", version = NEW, repository = remote)
             gradle("checkVersionIncrement").buildAndFail()
@@ -140,6 +140,53 @@ internal class VersionGroupsIgTest {
             setVersions(lib = NEW, plugin = NEW)
             gradle("checkVersionIncrement").buildAndFail().output shouldContain
                     "of `io/spine/sample/lib` is published already"
+        }
+
+        @Test
+        fun `look for the same versions again if their base changes`() {
+            setVersions(lib = NEW, plugin = NEW)
+            gradle("checkVersionIncrement").build()
+
+            // `lib` is merged, but not published.
+            setVersions(lib = NEW, plugin = OLD)
+            git.commitAll()
+            git.setRemoteBranch("master")
+            setVersions(lib = NEW, plugin = NEW)
+
+            gradle("checkVersionIncrement").buildAndFail().output shouldContain
+                    "`$NEW` of `io/spine/sample/lib`, which is not published"
+        }
+
+        @Test
+        fun `look for the same versions again if the groups or repositories change`() {
+            val script = projectDir.resolve("build.gradle.kts")
+            val content = script.readText()
+            list(module = "lib", version = "1.0.0", repository = remote)
+            setVersions(lib = OLD, plugin = NEW)
+
+            script.writeText(content.replace(", uses = \"runtimeVersion\"", ""))
+            gradle("checkVersionIncrement").build()
+            script.writeText(content)
+            gradle("checkVersionIncrement").buildAndFail().output shouldContain
+                    "`$OLD` of `io/spine/sample/lib`, which is not published"
+
+            list(module = "lib", version = OLD, repository = remote)
+            gradle("checkVersionIncrement").build()
+            script.writeText(content.replace("snapshots.set(remote", "snapshots.set(releaseRepo"))
+            gradle("checkVersionIncrement").buildAndFail().output shouldContain
+                    "`$OLD` of `io/spine/sample/lib`, which is not published"
+        }
+
+        @Test
+        fun `remember the versions that passed when there are no new ones`() {
+            setVersions(lib = OLD, plugin = NEW)
+            gradle("checkVersionIncrement").build()
+            setVersions(lib = OLD, plugin = OLD)
+            gradle("checkVersionIncrement").build()
+
+            list(module = "plugin", version = NEW, repository = remote)
+            setVersions(lib = OLD, plugin = NEW)
+            gradle("checkVersionIncrement").build()
         }
 
         @Test
@@ -415,6 +462,7 @@ internal class VersionGroupsIgTest {
 
             apply(from = "version.gradle.kts")
             val remote = uri("${remote.toURI()}")
+            val releaseRepo = uri("${releases.toURI()}")
 
             configure(subprojects.filter { it.name != "docs" }) {
                 group = "io.spine.sample"
@@ -444,7 +492,7 @@ internal class VersionGroupsIgTest {
 
             tasks.withType<CheckVersionGroups>().configureEach {
                 snapshots.set(remote.toString().removeSuffix("/"))
-                releases.set("${releases.toURI().toString().removeSuffix("/")}")
+                releases.set(releaseRepo.toString().removeSuffix("/"))
             }
 
             tasks.register("printVersions") {
