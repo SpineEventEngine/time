@@ -206,7 +206,8 @@ internal class VersionGroupsIgTest {
             val env = pushEvent(before)
 
             gradle("publicationState", "publish", env = env).build()
-            gradle("publicationState", env = env).build()
+            gradle("publicationState", env = env).build().output shouldContain
+                    "Not publishing: `lib`"
         }
 
         @Test

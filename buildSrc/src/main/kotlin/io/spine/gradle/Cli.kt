@@ -17,17 +17,17 @@
 package io.spine.gradle
 
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.StringWriter
 import java.lang.ProcessBuilder.Redirect.PIPE
+import org.gradle.api.GradleException
 import org.gradle.api.logging.Logger
 import org.gradle.api.logging.Logging
 import org.gradle.api.provider.ProviderFactory
 
 /**
  * Executes a process from Gradle code.
- *
- * Uses the passed [workingFolder] as the directory in which the commands are executed.
  *
  * @param workingFolder The directory in which the commands are executed.
  * @param providers If given, the commands are executed via [ProviderFactory.exec]. Pass it when
@@ -101,22 +101,32 @@ class Cli(private val workingFolder: File, private val providers: ProviderFactor
             commandLine(command)
             isIgnoreExitValue = true
         }
-        return Result(
-            exitCode = execution.result.get().exitValue,
-            output = execution.standardOutput.asText.get(),
-            error = execution.standardError.asText.get()
-        )
+        return try {
+            Result(
+                exitCode = execution.result.get().exitValue,
+                // `asText` would use the default charset of the JVM.
+                output = execution.standardOutput.asBytes.get().toString(Charsets.UTF_8),
+                error = execution.standardError.asBytes.get().toString(Charsets.UTF_8)
+            )
+        } catch (e: GradleException) {
+            throw cannotStart(command, e)
+        }
     }
 
     private fun executeDirectly(command: List<String>): Result {
         val outWriter = StringWriter()
         val errWriter = StringWriter()
 
-        val process = ProcessBuilder(command).apply {
+        val builder = ProcessBuilder(command).apply {
             directory(workingFolder)
             redirectOutput(PIPE)
             redirectError(PIPE)
-        }.start()
+        }
+        val process = try {
+            builder.start()
+        } catch (e: IOException) {
+            throw cannotStart(command, e)
+        }
 
         val outReader = process.inputStream!!.pourTo(outWriter)
         val errReader = process.errorStream!!.pourTo(errWriter)
@@ -129,6 +139,9 @@ class Cli(private val workingFolder: File, private val providers: ProviderFactor
 
         return Result(exitCode, output = outWriter.toString(), error = errWriter.toString())
     }
+
+    private fun cannotStart(command: List<String>, cause: Exception) =
+        IllegalStateException("Unable to start the command `${command.joinToString(" ")}`.", cause)
 
     /**
      * The outcome of a command.

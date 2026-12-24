@@ -57,8 +57,19 @@ internal class CliSpec {
     }
 
     @Test
+    fun `treat a missing program as a failed command`() {
+        listOf(Cli(workingFolder), viaProviders()).forEach { cli ->
+            shouldThrow<IllegalStateException> { cli.execute("no-such-program") }
+                .message shouldContain "`no-such-program`"
+            cli.executeOrNull("no-such-program") shouldBe null
+        }
+    }
+
+    private fun viaProviders() = Cli(workingFolder, ProjectBuilder.builder().build().providers)
+
+    @Test
     fun `execute commands via Gradle providers`() {
-        val cli = Cli(workingFolder, ProjectBuilder.builder().build().providers)
+        val cli = viaProviders()
 
         cli.execute("printf", "one\\ntwo\\n") shouldBe "one\ntwo\n"
         val error = shouldThrow<IllegalStateException> {

@@ -77,8 +77,9 @@ data class VersionGroup(
  *  - before [PublicationState] in a build of a push, so that `Publish` fails instead of leaving
  *    changed code unpublished. This happens if two pull requests set the same version.
  *
- * @throws IllegalArgumentException if a module with a build file belongs to no group, or to
- *   several ones, or if a group [uses][VersionGroup.uses] an undeclared one.
+ * @throws IllegalArgumentException if this is not the root project, if no group is given,
+ *   if a module with a build file belongs to no group, or to several ones, or if a group
+ *   [uses][VersionGroup.uses] an undeclared one.
  */
 fun Project.versionGroups(vararg groups: VersionGroup) {
     require(this == rootProject) { "Version groups must be declared in the root project." }
@@ -153,12 +154,16 @@ private val Project.onPush: Boolean
     get() = providers.environmentVariable("GITHUB_EVENT_NAME").orNull == "push"
 
 /**
- * Logs that the [group] is not published, if the build was asked to publish it.
+ * Logs that the [group] is not published, if the build was asked to publish it, or to look up
+ * the [state of the publications][PublicationState].
  */
 private fun Project.reportNotPublishing(group: VersionGroup, state: GroupState) {
     val paths = group.modules.map { project(it).path }.toSet()
     gradle.taskGraph.whenReady {
-        if (allTasks.any { it is AbstractPublishToMaven && it.project.path in paths }) {
+        val asked = allTasks.any {
+            it is PublicationState || (it is AbstractPublishToMaven && it.project.path in paths)
+        }
+        if (asked) {
             logger.lifecycle(
                 "`${group.versionProperty}` stays `${state.version}`." +
                         " Not publishing: ${group.modules.joinToString { "`$it`" }}."
