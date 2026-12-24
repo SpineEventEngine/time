@@ -28,7 +28,8 @@ import org.junit.jupiter.api.io.TempDir
  * Publishes a build with two version groups from a real Git repository.
  *
  * The `lib` module belongs to one group, and `plugin` to another one. The base version of
- * both is in the directory serving as the remote Maven repository.
+ * both is in the directory serving as the remote Maven repository. The `docs` module publishes
+ * nothing, and belongs to no group.
  *
  * The builds run without the `CI` variable. See [IncrementGuardIgTest] for why it must be so.
  */
@@ -56,8 +57,9 @@ internal class VersionGroupsIgTest {
         }
         write("settings.gradle.kts", """
             rootProject.name = "grouped"
-            include("lib", "plugin")
+            include("lib", "plugin", "docs")
             """)
+        write("docs/build.gradle.kts", "")
         write(".gitignore", ".gradle\nbuild\n")
         write("build.gradle.kts", buildScript())
         setVersions(lib = OLD, plugin = OLD)
@@ -100,12 +102,21 @@ internal class VersionGroupsIgTest {
         }
 
         @Test
-        fun `give the groups their versions, and the root project that of the first group`() {
+        fun `accept changes in a module which publishes nothing`() {
+            write("docs/build.gradle.kts", "// New.")
+            write("docs/src/main/resources/page.md", "new")
+            commit()
+
+            gradle("checkVersionIncrement").build()
+        }
+
+        @Test
+        fun `give the groups their versions, and other projects that of the first group`() {
             setVersions(lib = NEW, plugin = OLD)
 
             val output = gradle("printVersions").build().output
 
-            output shouldContain "versions: grouped=$NEW, lib=$NEW, plugin=$OLD"
+            output shouldContain "versions: grouped=$NEW, docs=$NEW, lib=$NEW, plugin=$OLD"
         }
     }
 
@@ -151,9 +162,9 @@ internal class VersionGroupsIgTest {
     inner class `reject a declaration` {
 
         @Test
-        fun `leaving a module out of the groups`() =
+        fun `leaving a published module out of the groups`() =
             assertRejected("modules = setOf(\"plugin\"), uses = \"runtimeVersion\"",
-                "modules = setOf()", "must belong to a version group: `:plugin`")
+                "modules = setOf()", "must belong to a version group: `:plugin`.")
 
         @Test
         fun `with a module in two groups`() =
@@ -301,7 +312,7 @@ internal class VersionGroupsIgTest {
             apply(from = "version.gradle.kts")
             val remote = uri("${remote.toURI()}")
 
-            subprojects {
+            configure(subprojects.filter { it.name != "docs" }) {
                 group = "io.spine.sample"
                 apply(plugin = "java-library")
                 apply(plugin = "maven-publish")

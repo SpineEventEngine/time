@@ -244,7 +244,7 @@ versionGroups(
     ),
     VersionGroup(
         "pluginsVersion",
-        modules = setOf("gradle-plugin", "validation", "validation-tests"),
+        modules = setOf("gradle-plugin", "validation"),
         uses = "runtimeVersion"
     )
 )

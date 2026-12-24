@@ -19,6 +19,7 @@ import io.spine.gradle.SpineTaskGroup
 import io.spine.gradle.VersionGradleFile
 import io.spine.gradle.git.Git
 import io.spine.gradle.github.pages.TaskName.publishApiDocs
+import org.gradle.api.GradleException
 import org.gradle.api.Project
 import org.gradle.api.publish.maven.tasks.AbstractPublishToMaven
 import org.gradle.api.publish.maven.tasks.PublishToMavenLocal
@@ -53,8 +54,11 @@ data class VersionGroup(
  * )
  * ```
  *
- * Call it after `version.gradle.kts` is applied to this project. The project itself gets
- * the version of the first group.
+ * Call it after `version.gradle.kts` is applied to this project.
+ *
+ * A module without Maven publications, such as the one with documentation or integration tests,
+ * may stay out of the groups. Its changes do not require a new version. Such modules, and
+ * this project itself, get the version of the first group.
  *
  * ### What is published
  *
@@ -78,8 +82,10 @@ data class VersionGroup(
  *    changed code unpublished. This happens if two pull requests set the same version.
  *
  * @throws IllegalArgumentException if this is not the root project, if no group is given,
- *   if a module with a build file belongs to no group, or to several ones, or if a group
- *   [uses][VersionGroup.uses] an undeclared one.
+ *   if a module belongs to several groups, or if a group [uses][VersionGroup.uses]
+ *   an undeclared one.
+ * @throws GradleException once the projects are evaluated, if a module with Maven publications
+ *   belongs to no group.
  */
 fun Project.versionGroups(vararg groups: VersionGroup) {
     require(this == rootProject) { "Version groups must be declared in the root project." }
@@ -101,7 +107,7 @@ fun Project.versionGroups(vararg groups: VersionGroup) {
         )
     }
 
-    version = states.first().version
+    allprojects { version = states.first().version }
     val check = registerCheck(base, groups.toList(), states)
     groups.zip(states).forEach { (group, state) ->
         group.modules.map { project(it) }.forEach { module ->
@@ -139,9 +145,16 @@ private fun Project.checkModules(groups: List<VersionGroup>) {
     require(repeated.isEmpty()) {
         "Modules must belong to one version group only: ${repeated.joinToString { "`$it`" }}."
     }
-    val missing = subprojects.filter { it.buildFile.exists() }.map { it.path } - grouped.toSet()
-    require(missing.isEmpty()) {
-        "Modules must belong to a version group: ${missing.joinToString { "`$it`" }}."
+    // The publications may be added in `afterEvaluate` blocks.
+    gradle.projectsEvaluated {
+        val missing = subprojects.filter { it.mavenPublications().isNotEmpty() }
+            .map { it.path } - grouped.toSet()
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Published modules must belong to a version group:" +
+                        " ${missing.joinToString { "`$it`" }}."
+            )
+        }
     }
 }
 

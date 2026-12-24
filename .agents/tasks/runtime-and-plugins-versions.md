@@ -18,7 +18,7 @@ With two versions, a wave visits `time` twice: the runtime first, the tools afte
 | Version | Modules | Marker |
 |---|---|---|
 | `runtimeVersion` | `time`, `time-java`, `time-kotlin`, `testlib` | `io.spine:spine-time` |
-| `pluginsVersion` | `gradle-plugin`, `validation` (and unpublished `validation-tests`) | `io.spine.tools:time-gradle-plugin` |
+| `pluginsVersion` | `gradle-plugin`, `validation` | `io.spine.tools:time-gradle-plugin` |
 
 The name `pluginsVersion` avoids confusion with the version of the Spine Compiler.
 Both modules are plugins: one to Gradle, the other to the Validation Compiler.
@@ -38,6 +38,9 @@ Each part is judged on its own:
 
 If both parts change, both versions must advance. If neither does, nothing is published.
 There is **no `versionToPublish`**, not even as an alias.
+
+`validation-tests` publishes nothing, so it belongs to no part, and its changes need no bump.
+The same will apply to `docs` and the test modules of `validation`.
 
 *Code of a part* is `src/main` and `build.gradle.kts` of its modules. Tests, docs, and
 dependency versions in `buildSrc` do not count: those versions are shared by both parts, so the
