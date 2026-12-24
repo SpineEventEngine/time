@@ -39,10 +39,11 @@ buildscript {
     doForceVersions(configurations)
 
     apply(from = "${rootDir}/../version.gradle.kts")
-    val versionToPublish = extra["versionToPublish"].toString()
+    val runtimeVersion = extra["runtimeVersion"].toString()
+    val pluginsVersion = extra["pluginsVersion"].toString()
     dependencies {
         classpath(io.spine.dependency.local.Validation.gradlePluginLib)
-        classpath(io.spine.dependency.local.Time.gradlePlugin(versionToPublish))
+        classpath(io.spine.dependency.local.Time.gradlePlugin(pluginsVersion))
     }
 
     configurations {
@@ -82,8 +83,8 @@ buildscript {
                     io.spine.dependency.local.Base.lib,
                     io.spine.dependency.local.Base.format,
                     io.spine.dependency.local.Reflect.lib,
-                    io.spine.dependency.local.Time.lib(versionToPublish),
-                    io.spine.dependency.local.Time.javaExtensions(versionToPublish),
+                    io.spine.dependency.local.Time.lib(runtimeVersion),
+                    io.spine.dependency.local.Time.javaExtensions(runtimeVersion),
                     io.spine.dependency.local.Logging.lib,
                     io.spine.dependency.local.Validation.runtime,
                     io.spine.dependency.local.Compiler.api,
@@ -130,7 +131,9 @@ apply(plugin ="io.spine.time")
 apply(from = "${rootDir}/../version.gradle.kts")
 
 group = "io.spine.tools"
-version = extra["versionToPublish"]!!
+version = extra["pluginsVersion"]!!
+
+val runtimeVersion = extra["runtimeVersion"].toString()
 
 repositories {
     standardToSpineSdk()
@@ -178,8 +181,8 @@ configurations {
                 TestLib.lib,
                 Validation.runtime,
                 Compiler.api,
-                Time.lib(version.toString()),
-                Time.javaExtensions(version.toString()),
+                Time.lib(runtimeVersion),
+                Time.javaExtensions(runtimeVersion),
                 io.spine.dependency.test.JUnit.bom,
             )
         }
@@ -198,7 +201,7 @@ dependencies {
     // Pass newer Base to the Compiler so that there is `io.spine.string.TemplateString`
     // in the classpath. Once the Compiler is migrated to the newer Base, this would not be needed.
     "spineCompiler"(Base.lib)
-    testFixturesImplementation(Time.lib(version.toString()))
+    testFixturesImplementation(Time.lib(runtimeVersion))
     testFixturesImplementation(Validation.runtime)
     testFixturesImplementation(Compiler.api)
     testFixturesImplementation(Compiler.testlib)

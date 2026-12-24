@@ -13,6 +13,17 @@
  */
 
 /**
- * The version of this library for publishing.
+ * The version of the libraries that users have at run time and in tests:
+ * `time`, `time-java`, `time-kotlin`, and `testlib`.
+ *
+ * Increment it when the code of these modules changes.
  */
-extra.set("versionToPublish", "2.0.0-M2-SNAPSHOT.001")
+extra.set("runtimeVersion", "2.0.0-M2-SNAPSHOT.002")
+
+/**
+ * The version of the build-time tools: `gradle-plugin` and `validation`.
+ *
+ * Increment it when the code of these modules changes. A release version requires
+ * `runtimeVersion` to be a release version too.
+ */
+extra.set("pluginsVersion", "2.0.0-M2-SNAPSHOT.002")
