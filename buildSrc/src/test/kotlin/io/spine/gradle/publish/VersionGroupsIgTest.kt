@@ -1,0 +1,290 @@
+/*
+ * Copyright 2026 CodeMatters, Lda.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file
+ * except in compliance with the License. You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+ * either express or implied. See the License for the specific language governing permissions
+ * and limitations under the License.
+ */
+
+package io.spine.gradle.publish
+
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import java.io.File
+import org.gradle.testkit.runner.GradleRunner
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.DisplayName
+import org.junit.jupiter.api.Nested
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+
+/**
+ * Publishes a build with two version groups from a real Git repository.
+ *
+ * The `lib` module belongs to one group, and `plugin` to another one. The base version of
+ * both is in the directory serving as the remote Maven repository.
+ *
+ * The builds run without the `CI` variable. See [IncrementGuardIgTest] on why it must be so.
+ */
+@DisplayName("`versionGroups` should")
+internal class VersionGroupsIgTest {
+
+    @TempDir
+    lateinit var workDir: File
+
+    private val projectDir get() = workDir.resolve("project")
+    private val remote get() = workDir.resolve("remote")
+    private val mavenLocal get() = workDir.resolve("m2")
+
+    @BeforeEach
+    fun createProject() {
+        listOf("lib", "plugin").forEach {
+            write("$it/src/main/resources/code.txt", "old")
+            write("$it/build.gradle.kts", "")
+            val metadata = remote.resolve("io/spine/sample/$it/maven-metadata.xml")
+            metadata.parentFile.mkdirs()
+            metadata.writeText(
+                "<metadata><versioning><versions><version>$OLD</version></versions>" +
+                        "</versioning></metadata>"
+            )
+        }
+        write("settings.gradle.kts", """
+            rootProject.name = "grouped"
+            include("lib", "plugin")
+            """)
+        write(".gitignore", ".gradle\nbuild\n")
+        write("build.gradle.kts", buildScript())
+        setVersions(lib = OLD, plugin = OLD)
+        git("init", "--quiet", "--initial-branch=work")
+        commit()
+        git("update-ref", "refs/remotes/origin/master", "HEAD")
+    }
+
+    @Nested
+    inner class `in a local build` {
+
+        @Test
+        fun `publish only the group with a new version`() {
+            write("lib/src/main/resources/code.txt", "new")
+            setVersions(lib = NEW, plugin = OLD)
+
+            gradle("publishToMavenLocal", "publish").build()
+
+            publishedIn(mavenLocal) shouldBe setOf("lib:$NEW")
+            publishedIn(remote) shouldBe setOf("lib:$NEW")
+        }
+
+        @Test
+        fun `publish nothing if no version changes`() {
+            gradle("publishToMavenLocal", "publish").build()
+
+            publishedIn(mavenLocal) shouldBe emptySet()
+            publishedIn(remote) shouldBe emptySet()
+        }
+
+        @Test
+        fun `reject a changed group of the same version, committed or not`() {
+            write("plugin/src/main/resources/added.txt", "new")
+            setVersions(lib = NEW, plugin = OLD)
+
+            val message = "`pluginsVersion` must be incremented"
+            gradle("publishToMavenLocal").buildAndFail().output shouldContain message
+            commit()
+            gradle("publishToMavenLocal").buildAndFail().output shouldContain message
+        }
+
+        @Test
+        fun `give the groups their versions, and the root project that of the first group`() {
+            setVersions(lib = NEW, plugin = OLD)
+
+            val output = gradle("printVersions").build().output
+
+            output shouldContain "versions: grouped=$NEW, lib=$NEW, plugin=$OLD"
+        }
+    }
+
+    @Nested
+    inner class `in GitHub Actions` {
+
+        @Test
+        fun `compare a push to 'master' with the commit before it`() {
+            val before = head()
+            setVersions(lib = OLD, plugin = NEW)
+            commit()
+            // More than one commit in the push.
+            write("README.md", "new")
+            commit()
+
+            gradle("publish", env = pushEvent(before)).build()
+
+            publishedIn(remote) shouldBe setOf("plugin:$NEW")
+        }
+
+        @Test
+        fun `fetch the commit before the push, if the checkout is shallow`() {
+            val before = head()
+            git("config", "uploadpack.allowAnySHA1InWant", "true")
+            setVersions(lib = OLD, plugin = NEW)
+            commit()
+            val origin = workDir.resolve("origin")
+            check(projectDir.renameTo(origin))
+            // Unlike `File.toURI()`, it gives `file:///`, which Git requires.
+            val url = origin.toPath().toUri().toString()
+            run(workDir, "git", "clone", "--quiet", "--depth=1", url, "project")
+
+            gradle("publish", env = pushEvent(before)).build()
+
+            publishedIn(remote) shouldBe setOf("plugin:$NEW")
+        }
+
+        @Test
+        fun `publish all groups if the previous commit is not known`() {
+            gradle("publish", env = pushEvent("0".repeat(40))).build()
+
+            publishedIn(remote) shouldBe setOf("lib:$OLD", "plugin:$OLD")
+        }
+
+        @Test
+        fun `check a pull request against its base branch`() {
+            write("lib/src/main/resources/code.txt", "new")
+            commit()
+
+            val output = gradle("checkVersionIncrement", env = pullRequest).buildAndFail().output
+
+            output shouldContain "`runtimeVersion` must be incremented"
+        }
+
+        @Test
+        fun `fail the check if the base branch is not fetched`() {
+            git("update-ref", "-d", "refs/remotes/origin/master")
+
+            val output = gradle("checkVersionIncrement", env = pullRequest).buildAndFail().output
+
+            output shouldContain "Ensure the workflow fetches the base branch"
+        }
+
+        private val pullRequest = mapOf(
+            "GITHUB_EVENT_NAME" to "pull_request",
+            "GITHUB_BASE_REF" to "master",
+            "VERSION_GUARD" to "true"
+        )
+
+        private fun pushEvent(before: String): Map<String, String> {
+            val event = workDir.resolve("event.json")
+            event.writeText("""{ "before": "$before" }""")
+            return mapOf(
+                "GITHUB_EVENT_NAME" to "push",
+                "GITHUB_REF" to "refs/heads/master",
+                "GITHUB_EVENT_PATH" to event.absolutePath
+            )
+        }
+    }
+
+    private fun buildScript(): String {
+        val classpath = requireNotNull(System.getProperty("buildSrc.classpath"))
+            .split(File.pathSeparator)
+            .joinToString { "\"${File(it).invariantSeparatorsPath}\"" }
+        return """
+            buildscript {
+                dependencies { classpath(files($classpath)) }
+            }
+
+            import io.spine.gradle.publish.CheckVersionGroups
+            import io.spine.gradle.publish.VersionGroup
+            import io.spine.gradle.publish.versionGroups
+
+            apply(from = "version.gradle.kts")
+            val remote = uri("${remote.toURI()}")
+
+            subprojects {
+                group = "io.spine.sample"
+                apply(plugin = "java-library")
+                apply(plugin = "maven-publish")
+                afterEvaluate {
+                    configure<PublishingExtension> {
+                        publications {
+                            create<MavenPublication>("maven") { from(components["java"]) }
+                        }
+                        repositories.maven { url = remote }
+                    }
+                }
+            }
+
+            versionGroups(
+                VersionGroup("runtimeVersion", modules = setOf("lib")),
+                VersionGroup("pluginsVersion", modules = setOf("plugin"), uses = "runtimeVersion")
+            )
+
+            tasks.withType<CheckVersionGroups>().configureEach {
+                repositories.set(listOf(remote.toString().removeSuffix("/")))
+            }
+
+            tasks.register("printVersions") {
+                val versions = allprojects.joinToString { it.name + "=" + it.version }
+                doLast { println("versions: " + versions) }
+            }
+            """
+    }
+
+    private fun setVersions(lib: String, plugin: String) = write("version.gradle.kts", """
+        extra.set("runtimeVersion", "$lib")
+        extra.set("pluginsVersion", "$plugin")
+        """)
+
+    private fun write(path: String, content: String) {
+        projectDir.resolve(path).run {
+            parentFile.mkdirs()
+            writeText(content.trimIndent())
+        }
+    }
+
+    /**
+     * Lists the modules and versions with JARs in the given repository.
+     */
+    private fun publishedIn(repository: File): Set<String> =
+        repository.walk()
+            .filter { it.extension == "jar" }
+            .map { "${it.parentFile.parentFile.name}:${it.parentFile.name}" }
+            .toSet()
+
+    private fun gradle(vararg tasks: String, env: Map<String, String> = emptyMap()): GradleRunner {
+        val inherited = System.getenv()
+            .filterKeys { it != "CI" && it != "VERSION_GUARD" && !it.startsWith("GITHUB_") }
+        return GradleRunner.create()
+            .withProjectDir(projectDir)
+            .withEnvironment(inherited + env)
+            .withArguments(*tasks, "-Dmaven.repo.local=${mavenLocal.absolutePath}", "--stacktrace")
+    }
+
+    private fun head(): String = git("rev-parse", "HEAD").trim()
+
+    private fun commit() {
+        git("add", "--all")
+        git(
+            "-c", "user.name=Test", "-c", "user.email=test@example.com",
+            "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+            "commit", "--quiet", "--message=Test"
+        )
+    }
+
+    private fun git(vararg args: String): String = run(projectDir, "git", *args)
+
+    private fun run(dir: File, vararg command: String): String {
+        val process = ProcessBuilder(*command)
+            .directory(dir)
+            .redirectErrorStream(true)
+            .start()
+        val output = process.inputStream.bufferedReader().readText()
+        check(process.waitFor() == 0) { "`${command.joinToString(" ")}` failed: $output" }
+        return output
+    }
+}
+
+private const val OLD = "2.0.0-M2-SNAPSHOT.001"
+private const val NEW = "2.0.0-M2-SNAPSHOT.002"

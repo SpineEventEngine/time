@@ -1,0 +1,225 @@
+/*
+ * Copyright 2026 CodeMatters, Lda.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License"); you may not use this file
+ * except in compliance with the License. You may obtain a copy of the License at
+ *
+ * https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software distributed under
+ * the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+ * either express or implied. See the License for the specific language governing permissions
+ * and limitations under the License.
+ */
+
+package io.spine.gradle.publish
+
+import io.spine.gradle.VersionGradleFile
+import io.spine.gradle.isSnapshot
+import java.io.Serializable
+import java.net.URI
+import javax.inject.Inject
+import org.gradle.api.DefaultTask
+import org.gradle.api.GradleException
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.provider.ProviderFactory
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.TaskAction
+import org.gradle.work.DisableCachingByDefault
+
+/**
+ * Verifies the versions of the [groups of modules][versionGroups] against the [baseCommit].
+ *
+ * @see GroupRules
+ */
+@DisableCachingByDefault(because = "Queries a remote Maven repository and produces no outputs.")
+abstract class CheckVersionGroups : DefaultTask() {
+
+    @get:Inject
+    internal abstract val providers: ProviderFactory
+
+    /**
+     * The root directory of the project, in which Git commands run.
+     */
+    @get:Internal
+    abstract val rootDir: DirectoryProperty
+
+    /**
+     * The commit to compare the code with. If absent, the code is not compared.
+     */
+    @get:Input
+    @get:Optional
+    abstract val baseCommit: Property<String>
+
+    /**
+     * Tells whether the task must fail if there is no [baseCommit].
+     */
+    @get:Input
+    abstract val baseRequired: Property<Boolean>
+
+    /**
+     * The URLs of Maven repositories in which to look for published artifacts.
+     */
+    @get:Input
+    abstract val repositories: ListProperty<String>
+
+    @get:Input
+    internal abstract val states: ListProperty<GroupState>
+
+    @TaskAction
+    fun check() {
+        val base = baseCommit.orNull
+        if (base == null && baseRequired.get()) {
+            throw GradleException(
+                "Unable to find the commit to compare the versions with." +
+                        " Ensure the workflow fetches the base branch before this check."
+            )
+        }
+        val violations = GroupRules(
+            changesIn = { paths -> base?.let { changedFiles(it, paths) }.orEmpty() },
+            isPublished = ::isPublished
+        ).violationsIn(states.get())
+        if (violations.isNotEmpty()) {
+            throw GradleException(
+                violations.joinToString("\n") +
+                        "\n\nThe versions are declared in `${VersionGradleFile.NAME}`." +
+                        " To disable this check, run Gradle with `-x $name`."
+            )
+        }
+    }
+
+    /**
+     * Obtains the files under the given [paths] that differ from the [base] commit,
+     * including those not committed yet.
+     */
+    private fun changedFiles(base: String, paths: List<String>): List<String> {
+        val git = Git(providers, rootDir.get().asFile)
+        val tracked = git.run("diff", "--name-only", base, "--", *paths.toTypedArray())
+        val untracked = git.run(
+            "ls-files", "--others", "--exclude-standard", "--", *paths.toTypedArray()
+        )
+        if (tracked == null || untracked == null) {
+            throw GradleException("Unable to compare the code with the commit `$base`.")
+        }
+        return (tracked.lines() + untracked.lines()).filter { it.isNotBlank() }
+    }
+
+    private fun isPublished(artifact: String, version: String): Boolean =
+        repositories.get().any { repository ->
+            val url = URI.create("$repository/$artifact/${MavenMetadata.FILE_NAME}").toURL()
+            MavenMetadata.fetchAndParse(url)
+                ?.let { version in it.versioning.versions }
+                ?: false
+        }
+}
+
+/**
+ * The state of a [VersionGroup] in the current build.
+ *
+ * @property property The name of the property with the version of the group.
+ * @property version The current version of the group.
+ * @property baseVersion The version at the base commit, or `null` if the commit is not known,
+ *   or does not declare the [property].
+ * @property sources The paths to the code of the group.
+ * @property uses The [property] of the group used by this one, if any.
+ * @property artifacts The paths to the artifacts of the group in a Maven repository.
+ */
+internal data class GroupState(
+    val property: String,
+    val version: String,
+    val baseVersion: String?,
+    val sources: List<String>,
+    val uses: String? = null,
+    val artifacts: List<String> = emptyList()
+) : Serializable {
+
+    /**
+     * Tells if the version of the group differs from the one at the base commit.
+     */
+    val advanced: Boolean
+        get() = version != baseVersion
+
+    private companion object {
+        const val serialVersionUID = 1L
+    }
+}
+
+/**
+ * The rules for the versions of groups of modules.
+ *
+ *  1. If the code of a group changes, its version advances.
+ *  2. A version that advances is greater than the one at the base commit,
+ *     and is not published yet.
+ *  3. If a group advances, the group it uses either advances too, or is published.
+ *  4. If a group advances to a release version, the group it uses has a release version too.
+ *     Otherwise, the released artifacts would refer to a snapshot.
+ *
+ * @param changesIn Obtains the changed files under the given paths.
+ * @param isPublished Tells if the artifact with the given path has the given version published.
+ */
+internal class GroupRules(
+    private val changesIn: (List<String>) -> List<String>,
+    private val isPublished: (artifact: String, version: String) -> Boolean
+) {
+
+    /**
+     * Obtains the descriptions of violations of the rules, or an empty list if there are none.
+     */
+    fun violationsIn(groups: List<GroupState>): List<String> = groups.flatMap { group ->
+        if (group.advanced) {
+            val used = groups.find { it.property == group.uses }
+            violationsOfVersion(group) + used?.let { violationsOfUse(group, it) }.orEmpty()
+        } else {
+            violationsOfCode(group)
+        }
+    }
+
+    private fun violationsOfCode(group: GroupState): List<String> {
+        val changes = changesIn(group.sources)
+        if (changes.isEmpty()) {
+            return emptyList()
+        }
+        return listOf(
+            "`${group.property}` must be incremented from `${group.version}`" +
+                    " because the code of its modules has changed:\n" +
+                    changes.joinToString("\n") { " - $it" }
+        )
+    }
+
+    private fun violationsOfVersion(group: GroupState): List<String> = buildList {
+        val base = group.baseVersion
+        if (base != null && !IncrementGuard.isIncrement(group.version, base)) {
+            add(
+                "`${group.property}` must be greater than `$base`," +
+                        " but it is `${group.version}`."
+            )
+        }
+        group.artifacts.filter { isPublished(it, group.version) }.forEach {
+            add(
+                "`${group.property}`: the version `${group.version}` of `$it`" +
+                        " is published already."
+            )
+        }
+    }
+
+    private fun violationsOfUse(group: GroupState, used: GroupState): List<String> = buildList {
+        if (!group.version.isSnapshot() && used.version.isSnapshot()) {
+            add(
+                "`${group.property}` is a release version `${group.version}`, but its modules use" +
+                        " the snapshot `${used.version}` set by `${used.property}`."
+            )
+        }
+        if (!used.advanced) {
+            used.artifacts.filterNot { isPublished(it, used.version) }.forEach {
+                add(
+                    "`${group.property}` advances, but its modules use the version" +
+                            " `${used.version}` of `$it`, which is not published."
+                )
+            }
+        }
+    }
+}

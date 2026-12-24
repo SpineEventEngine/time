@@ -28,7 +28,26 @@ import io.spine.dependency.Dependency
 )
 object Time : Dependency() {
     override val group = Spine.group
-    override val version = "2.0.0-SNAPSHOT.255"
+
+    /**
+     * The version of the libraries used at run time and in tests: [lib], [javaExtensions],
+     * [kotlinExtensions], and [testLib].
+     */
+    const val runtimeVersion = "2.0.0-SNAPSHOT.255"
+
+    /**
+     * The version of the build-time tools: [gradlePlugin] and [validation].
+     *
+     * The tools are released after the libraries, so this version may differ
+     * from [runtimeVersion].
+     */
+    const val pluginsVersion = "2.0.0-SNAPSHOT.255"
+
+    /**
+     * The same as [runtimeVersion].
+     */
+    override val version = runtimeVersion
+
     private const val infix = "spine-time"
 
     fun lib(version: String): String = "$group:$infix:$version"
@@ -45,10 +64,10 @@ object Time : Dependency() {
     val testLib get() = testLib(version)
 
     fun validation(version: String): String = "${Spine.toolsGroup}:time-validation:$version"
-    val validation get() = validation(version)
+    val validation get() = validation(pluginsVersion)
 
     fun gradlePlugin(version: String): String = "${Spine.toolsGroup}:time-gradle-plugin:$version"
-    val gradlePlugin get() = gradlePlugin(version)
+    val gradlePlugin get() = gradlePlugin(pluginsVersion)
 
     override val modules: List<String>
         get() = listOf(
