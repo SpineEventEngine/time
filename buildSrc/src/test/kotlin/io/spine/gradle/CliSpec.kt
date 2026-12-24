@@ -18,6 +18,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import java.io.File
+import org.gradle.testfixtures.ProjectBuilder
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -45,6 +46,24 @@ internal class CliSpec {
             Cli(workingFolder).execute("sh", "-c", "echo 'went wrong' >&2; exit 3")
         }
 
+        error.message shouldContain "exit code 3"
+        error.message shouldContain "went wrong"
+    }
+
+    @Test
+    fun `return 'null' for a failed command which is allowed to fail`() {
+        Cli(workingFolder).executeOrNull("sh", "-c", "exit 3") shouldBe null
+        Cli(workingFolder).executeOrNull("printf", "one") shouldBe "one"
+    }
+
+    @Test
+    fun `execute commands via Gradle providers`() {
+        val cli = Cli(workingFolder, ProjectBuilder.builder().build().providers)
+
+        cli.execute("printf", "one\\ntwo\\n") shouldBe "one\ntwo\n"
+        val error = shouldThrow<IllegalStateException> {
+            cli.execute("sh", "-c", "echo 'went wrong' >&2; exit 3")
+        }
         error.message shouldContain "exit code 3"
         error.message shouldContain "went wrong"
     }

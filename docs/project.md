@@ -32,8 +32,10 @@ Role in the org: a **library** with a companion **Gradle plugin**.
   the standalone `tests` build. Versions `2.*` build with Java 17.
 - `version.gradle.kts` declares two versions: `runtimeVersion` for the libraries
   (`time`, `time-java`, `time-kotlin`, `testlib`), and `pluginsVersion` for the
-  build-time tools (`gradle-plugin`, `validation`). Increment only the version of
-  the part whose code changes. A merge publishes only the parts with new versions.
+  build-time tools (`gradle-plugin`, `validation`). Increment the version of
+  each part whose code changes. A part with unchanged code may get a new version too,
+  e.g., for a release or new dependencies. A merge publishes only the parts with
+  new versions.
 
 Read [`.agents/guidelines/jvm-project.md`](../.agents/guidelines/jvm-project.md)
 for build stack, coding style, tests, and versioning.

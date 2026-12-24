@@ -108,10 +108,47 @@ internal class GroupRulesSpec {
         }
     }
 
-    private fun check(vararg groups: GroupState): List<String> =
+    @Nested
+    inner class `when publishing` {
+
+        @Test
+        fun `accept a new version which is published already, as a run may be repeated`() {
+            published.add("plugins:$NEW")
+            publish(runtime(OLD), plugins(NEW)).shouldBeEmpty()
+        }
+
+        @Test
+        fun `reject a changed group of the same version`() {
+            changed.add("runtime")
+
+            val violations = publish(runtime(OLD), plugins(NEW))
+
+            violations shouldHaveSize 1
+            violations.first() shouldContain "`runtimeVersion` must be incremented from `$OLD`"
+        }
+
+        @Test
+        fun `reject a group which does not advance, but is not published`() {
+            published.remove("runtime:$OLD")
+
+            listOf(OLD, NEW).forEach { version ->
+                val violations = publish(runtime(OLD), plugins(version))
+
+                violations shouldHaveSize 1
+                violations.first() shouldContain "`$OLD` of `runtime` is not published"
+            }
+        }
+    }
+
+    private fun check(vararg groups: GroupState): List<String> = violationsIn(groups, false)
+
+    private fun publish(vararg groups: GroupState): List<String> = violationsIn(groups, true)
+
+    private fun violationsIn(groups: Array<out GroupState>, publishing: Boolean): List<String> =
         GroupRules(
             changesIn = { sources -> sources.filter { it in changed } },
-            isPublished = { artifact, version -> "$artifact:$version" in published }
+            isPublished = { artifact, version -> "$artifact:$version" in published },
+            publishing = publishing
         ).violationsIn(groups.toList())
 }
 

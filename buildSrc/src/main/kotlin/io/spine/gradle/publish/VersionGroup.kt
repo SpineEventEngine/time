@@ -15,6 +15,7 @@
 package io.spine.gradle.publish
 
 import io.spine.gradle.Build
+import io.spine.gradle.Cli
 import io.spine.gradle.SpineTaskGroup
 import io.spine.gradle.VersionGradleFile
 import io.spine.gradle.github.pages.TaskName.publishApiDocs
@@ -59,24 +60,37 @@ data class VersionGroup(
  *
  * A group is published only if its version differs from the one in `version.gradle.kts` of
  * the [base commit][VersionBase]. Otherwise, all the publishing tasks of its modules are disabled,
- * including those for Maven Local, because the version is published already.
+ * including those for Maven Local, because the version is expected to be published already.
  *
  * If the base commit is not known, e.g., in a shallow checkout of a pull request, all the groups
- * are published. A version that exists already is then rejected by [PublicationState].
+ * are published. In the `Publish` workflow, [PublicationState] still rejects a version published
+ * from another commit.
  *
  * ### What is checked
  *
  * The [CheckVersionGroups] task of this project verifies that the version of a group advances if
- * its code changes. The task has the same name as that of [IncrementGuard], so that
- * the `Version Guard` workflow runs it. It also runs before publishing to Maven Local.
+ * its code changes, i.e., the files under `src/main` or the `build.gradle.kts` of its modules.
+ * The task has the same name as that of [IncrementGuard], so that the `Version Guard` workflow
+ * runs it. The task also runs:
+ *
+ *  - before publishing to Maven Local in a local build;
+ *  - before [PublicationState] in a build of a push, so that `Publish` fails instead of leaving
+ *    changed code unpublished. This happens if two pull requests set the same version.
+ *
+ * @throws IllegalArgumentException if a module with a build file belongs to no group, or to
+ *   several ones, or if a group [uses][VersionGroup.uses] an undeclared one.
  */
 fun Project.versionGroups(vararg groups: VersionGroup) {
     require(this == rootProject) { "Version groups must be declared in the root project." }
     require(groups.isNotEmpty()) { "At least one version group must be declared." }
+    checkUses(groups.toList())
+    checkModules(groups.toList())
 
-    val git = Git(providers, rootDir)
-    val base = VersionBase({ providers.environmentVariable(it).orNull }, git).find()
-    val baseContent = base?.let { git.run("show", "$it:${VersionGradleFile.NAME}") }
+    val cli = Cli(rootDir, providers)
+    val base = VersionBase({ providers.environmentVariable(it).orNull }, cli).find()
+    val baseContent = base?.let {
+        cli.executeOrNull("git", "show", "$it:${VersionGradleFile.NAME}")
+    }
     val states = groups.map { group ->
         GroupState(
             property = group.versionProperty,
@@ -93,13 +107,59 @@ fun Project.versionGroups(vararg groups: VersionGroup) {
     groups.zip(states).forEach { (group, state) ->
         group.modules.map { project(it) }.forEach { module ->
             module.version = state.version
-            module.tasks.withType<PublishToMavenLocal>().configureEach { dependsOn(check) }
+            // The CI builds publishing to Maven Local must not fail on versions published already.
+            if (!Build.ci) {
+                module.tasks.withType<PublishToMavenLocal>().configureEach { dependsOn(check) }
+            }
             if (!state.advanced) {
                 module.disablePublishing()
             }
         }
         if (!state.advanced) {
-            logger.info(
+            reportNotPublishing(group, state)
+        }
+    }
+    if (onPush) {
+        tasks.withType<PublicationState>().configureEach { dependsOn(check) }
+    }
+}
+
+private fun checkUses(groups: List<VersionGroup>) {
+    val declared = groups.map { it.versionProperty }
+    groups.forEach { group ->
+        require(group.uses == null || group.uses in declared) {
+            "The version group `${group.versionProperty}` uses `${group.uses}`," +
+                    " which is not declared."
+        }
+    }
+}
+
+private fun Project.checkModules(groups: List<VersionGroup>) {
+    val grouped = groups.flatMap { it.modules }.map { project(it).path }
+    val repeated = grouped.groupingBy { it }.eachCount().filterValues { it > 1 }.keys
+    require(repeated.isEmpty()) {
+        "Modules must belong to one version group only: ${repeated.joinToString { "`$it`" }}."
+    }
+    val missing = subprojects.filter { it.buildFile.exists() }.map { it.path } - grouped.toSet()
+    require(missing.isEmpty()) {
+        "Modules must belong to a version group: ${missing.joinToString { "`$it`" }}."
+    }
+}
+
+/**
+ * Tells whether this is a GitHub Actions build of a push.
+ */
+private val Project.onPush: Boolean
+    get() = providers.environmentVariable("GITHUB_EVENT_NAME").orNull == "push"
+
+/**
+ * Logs that the [group] is not published, if the build was asked to publish it.
+ */
+private fun Project.reportNotPublishing(group: VersionGroup, state: GroupState) {
+    val paths = group.modules.map { project(it).path }.toSet()
+    gradle.taskGraph.whenReady {
+        if (allTasks.any { it is AbstractPublishToMaven && it.project.path in paths }) {
+            logger.lifecycle(
                 "`${group.versionProperty}` stays `${state.version}`." +
                         " Not publishing: ${group.modules.joinToString { "`$it`" }}."
             )
@@ -123,13 +183,13 @@ private fun Project.registerCheck(
 ) = tasks.register<CheckVersionGroups>(IncrementGuard.taskName) {
     group = SpineTaskGroup.name
     description = "Verifies that the version of each changed group of modules was incremented"
-    val underGuard = System.getenv("VERSION_GUARD") == "true"
     rootDir.set(this@registerCheck.rootDir)
     repositories.set(CloudArtifactRegistry.repository.targets())
     if (base != null) {
         baseCommit.set(base)
     }
-    baseRequired.set(underGuard)
+    baseRequired.set(System.getenv("VERSION_GUARD") == "true")
+    publishing.set(onPush)
     this.states.set(provider {
         // The coordinates of publications are configured in `afterEvaluate` blocks.
         groups.zip(states).map { (group, state) ->
@@ -139,11 +199,6 @@ private fun Project.registerCheck(
             state.copy(artifacts = artifacts)
         }
     })
-    // Only the `Version Guard` workflow fetches the base branch of a pull request. The other
-    // CI builds have nothing to compare with, and must not fail on versions published already.
-    onlyIf("the build is local or runs in the `Version Guard` workflow") {
-        !Build.ci || underGuard
-    }
 }
 
 /**

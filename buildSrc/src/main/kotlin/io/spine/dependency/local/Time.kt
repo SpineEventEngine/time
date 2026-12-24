@@ -38,30 +38,29 @@ object Time : Dependency() {
     /**
      * The version of the build-time tools: [gradlePlugin] and [validation].
      *
-     * The tools are released after the libraries, so this version may differ
-     * from [runtimeVersion].
+     * It may differ from [runtimeVersion].
      */
     const val pluginsVersion = "2.0.0-SNAPSHOT.255"
 
     /**
-     * The same as [runtimeVersion].
+     * The same as [runtimeVersion], because all the [modules] are run-time libraries.
      */
     override val version = runtimeVersion
 
     private const val infix = "spine-time"
 
     fun lib(version: String): String = "$group:$infix:$version"
-    val lib get() = lib(version)
+    val lib get() = lib(runtimeVersion)
     const val libArtifact: String = infix
 
     fun javaExtensions(version: String): String = "$group:$infix-java:$version"
-    val javaExtensions get() = javaExtensions(version)
+    val javaExtensions get() = javaExtensions(runtimeVersion)
 
     fun kotlinExtensions(version: String): String = "$group:$infix-kotlin:$version"
-    val kotlinExtensions get() = kotlinExtensions(version)
+    val kotlinExtensions get() = kotlinExtensions(runtimeVersion)
 
     fun testLib(version: String): String = "${Spine.toolsGroup}:time-testlib:$version"
-    val testLib get() = testLib(version)
+    val testLib get() = testLib(runtimeVersion)
 
     fun validation(version: String): String = "${Spine.toolsGroup}:time-validation:$version"
     val validation get() = validation(pluginsVersion)

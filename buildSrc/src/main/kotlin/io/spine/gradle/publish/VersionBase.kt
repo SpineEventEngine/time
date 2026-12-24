@@ -15,8 +15,8 @@
 package io.spine.gradle.publish
 
 import com.fasterxml.jackson.databind.ObjectMapper
+import io.spine.gradle.Cli
 import java.io.File
-import org.gradle.api.provider.ProviderFactory
 
 /**
  * Finds the commit with which the versions of a build are compared to tell if they advance.
@@ -29,11 +29,11 @@ import org.gradle.api.provider.ProviderFactory
  *    `origin`. If there are several, the one closest to `HEAD` is used.
  *
  * @param env Obtains the value of an environment variable.
- * @param git Runs Git commands in the project directory.
+ * @param cli Executes commands in the project directory.
  */
 internal class VersionBase(
     private val env: (String) -> String?,
-    private val git: Git
+    private val cli: Cli
 ) {
 
     /**
@@ -59,7 +59,7 @@ internal class VersionBase(
             return null
         }
         return resolve(commit) ?: run {
-            git.run("fetch", "--no-tags", "--depth=1", "origin", commit)
+            git("fetch", "--no-tags", "--depth=1", "origin", commit)
             resolve(commit)
         }
     }
@@ -70,53 +70,34 @@ internal class VersionBase(
             ?.let { resolve("refs/remotes/origin/$it") }
 
     private fun branchingPoint(): String? =
-        git.run("for-each-ref", "--format=%(refname)", "refs/remotes/origin/")
+        git("for-each-ref", "--format=%(refname)", "refs/remotes/origin/")
             .orEmpty()
             .lines()
             .filter { isProtected(it) }
-            .mapNotNull { git.run("merge-base", "HEAD", it)?.trim() }
+            .mapNotNull { git("merge-base", "HEAD", it)?.trim() }
             .distinct()
             .minByOrNull { distanceToHead(it) }
 
+    private fun git(vararg args: String): String? = cli.executeOrNull("git", *args)
+
     private fun distanceToHead(commit: String): Int =
-        git.run("rev-list", "--count", "$commit..HEAD")?.trim()?.toInt() ?: Int.MAX_VALUE
+        git("rev-list", "--count", "$commit..HEAD")?.trim()?.toInt() ?: Int.MAX_VALUE
 
     private fun resolve(revision: String): String? =
-        git.run("rev-parse", "--verify", "--quiet", "$revision^{commit}")?.trim()
+        git("rev-parse", "--verify", "--quiet", "$revision^{commit}")?.trim()
 
     private companion object {
 
         val commitHash = Regex("[0-9a-f]{40}|[0-9a-f]{64}")
 
         /**
-         * Tells if the branch is a default or a release-line one, as in
-         * [IncrementGuard.shouldCheckVersion].
+         * Matches a default or a release-line branch, such as `master` or `2.x-jdk8-master`.
+         *
+         * A topic branch, such as `fix-domain` or `rename-main`, must not match. Otherwise,
+         * once pushed, it would serve as its own base.
          */
-        fun isProtected(branch: String): Boolean =
-            branch.endsWith("master") || branch.endsWith("main")
-    }
-}
+        val protectedBranch = Regex("refs/(heads|remotes/origin)/(\\d[^/]*-)?(master|main)")
 
-/**
- * Runs Git commands in the given directory.
- *
- * The commands run via [ProviderFactory.exec] because Gradle does not support starting
- * processes directly at configuration time when the configuration cache is on.
- */
-internal class Git(private val providers: ProviderFactory, private val dir: File) {
-
-    /**
-     * Runs the command with the given arguments.
-     *
-     * @return the output of the command, or `null` if it failed.
-     */
-    fun run(vararg args: String): String? {
-        val execution = providers.exec {
-            workingDir = dir
-            commandLine(listOf("git") + args)
-            isIgnoreExitValue = true
-        }
-        return execution.standardOutput.asText.get()
-            .takeIf { execution.result.get().exitValue == 0 }
+        fun isProtected(ref: String): Boolean = protectedBranch.matches(ref)
     }
 }

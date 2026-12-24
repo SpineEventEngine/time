@@ -79,7 +79,7 @@ import org.gradle.api.tasks.UntrackedTask
  * counts as enabled, since the condition is not known until the task is about to run.
  *
  * If all the uploads of the build are disabled, the state is `published`, because the run has
- * nothing to do. It is so when no [version group][versionGroups] advances its version.
+ * nothing to do.
  *
  * Repositories not served over HTTP(S), such as a directory on disk, are not searched:
  * a CI build starts with them empty, so they never hold a version published before.

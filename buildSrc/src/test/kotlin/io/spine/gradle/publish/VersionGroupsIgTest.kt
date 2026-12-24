@@ -30,7 +30,7 @@ import org.junit.jupiter.api.io.TempDir
  * The `lib` module belongs to one group, and `plugin` to another one. The base version of
  * both is in the directory serving as the remote Maven repository.
  *
- * The builds run without the `CI` variable. See [IncrementGuardIgTest] on why it must be so.
+ * The builds run without the `CI` variable. See [IncrementGuardIgTest] for why it must be so.
  */
 @DisplayName("`versionGroups` should")
 internal class VersionGroupsIgTest {
@@ -110,7 +110,104 @@ internal class VersionGroupsIgTest {
     }
 
     @Nested
+    inner class `in a local build of a topic branch` {
+
+        /**
+         * Commits a change with no new version, and pretends to push it to the given branches.
+         */
+        private fun pushChangeTo(vararg branches: String) {
+            write("lib/src/main/resources/code.txt", "new")
+            commit()
+            branches.forEach { git("update-ref", "refs/remotes/origin/$it", "HEAD") }
+        }
+
+        @Test
+        fun `not take the pushed branch for a protected one`() {
+            pushChangeTo("fix-domain", "rename-main", "topic/2.x-master")
+
+            val output = gradle("publishToMavenLocal").buildAndFail().output
+
+            output shouldContain "`runtimeVersion` must be incremented"
+        }
+
+        @Test
+        fun `compare with a release line`() {
+            pushChangeTo("2.x-jdk8-master")
+
+            val output = gradle("publishToMavenLocal").build().output
+
+            output shouldContain "Not publishing: `lib`"
+        }
+    }
+
+    @Test
+    fun `support the configuration cache`() {
+        val args = arrayOf("checkVersionIncrement", "--configuration-cache")
+        gradle(*args).build()
+        gradle(*args).build().output shouldContain "Reusing configuration cache"
+    }
+
+    @Nested
+    inner class `reject a declaration` {
+
+        @Test
+        fun `leaving a module out of the groups`() =
+            assertRejected("modules = setOf(\"plugin\"), uses = \"runtimeVersion\"",
+                "modules = setOf()", "must belong to a version group: `:plugin`")
+
+        @Test
+        fun `with a module in two groups`() =
+            assertRejected("setOf(\"plugin\")",
+                "setOf(\"plugin\", \"lib\")", "one version group only: `:lib`")
+
+        @Test
+        fun `using an undeclared group`() =
+            assertRejected("uses = \"runtimeVersion\"",
+                "uses = \"runtime\"", "uses `runtime`, which is not declared")
+
+        private fun assertRejected(original: String, replacement: String, message: String) {
+            val script = projectDir.resolve("build.gradle.kts")
+            script.writeText(script.readText().replace(original, replacement))
+            gradle("help").buildAndFail().output shouldContain message
+        }
+    }
+
+    @Nested
     inner class `in GitHub Actions` {
+
+        @Test
+        fun `fail publishing if changed code comes with the version of another merge`() {
+            val before = head()
+            write("lib/src/main/resources/code.txt", "new")
+            commit()
+
+            val output = gradle("publicationState", env = pushEvent(before)).buildAndFail().output
+
+            output shouldContain "`runtimeVersion` must be incremented"
+        }
+
+        @Test
+        fun `fail publishing if the version of an unchanged group is missing`() {
+            remote.resolve("io/spine/sample/lib/maven-metadata.xml").delete()
+            val before = head()
+            setVersions(lib = OLD, plugin = NEW)
+            commit()
+
+            val output = gradle("publicationState", env = pushEvent(before)).buildAndFail().output
+
+            output shouldContain "`$OLD` of `io/spine/sample/lib` is not published"
+        }
+
+        @Test
+        fun `pass a repeated run of a push`() {
+            val before = head()
+            setVersions(lib = OLD, plugin = NEW)
+            commit()
+            val env = pushEvent(before)
+
+            gradle("publicationState", "publish", env = env).build()
+            gradle("publicationState", env = env).build()
+        }
 
         @Test
         fun `compare a push to 'master' with the commit before it`() {
@@ -196,6 +293,7 @@ internal class VersionGroupsIgTest {
             }
 
             import io.spine.gradle.publish.CheckVersionGroups
+            import io.spine.gradle.publish.PublicationState
             import io.spine.gradle.publish.VersionGroup
             import io.spine.gradle.publish.versionGroups
 
@@ -220,6 +318,12 @@ internal class VersionGroupsIgTest {
                 VersionGroup("runtimeVersion", modules = setOf("lib")),
                 VersionGroup("pluginsVersion", modules = setOf("plugin"), uses = "runtimeVersion")
             )
+
+            tasks.register<PublicationState>("publicationState") {
+                hasDisabled.set(true)
+                stateFile.set(layout.buildDirectory.file("state.txt"))
+                reportFile.set(layout.buildDirectory.file("report.txt"))
+            }
 
             tasks.withType<CheckVersionGroups>().configureEach {
                 repositories.set(listOf(remote.toString().removeSuffix("/")))
