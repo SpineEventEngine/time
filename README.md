@@ -66,8 +66,10 @@ The plugin does not treat the following as declarations:
 
 - a dependency constraint, or a BOM without a declaration of the library itself;
 - a version passed to `resolutionStrategy.force(...)`, which by default does not change
-  the version in the published POM either;
-- a dependency added in an `afterEvaluate` block that runs after the one of the plugin.
+  the version in the published POM;
+- a dependency in a configuration that is not a part of the compile or runtime classpath of
+  a source set, such as `annotationProcessor`;
+- a dependency added in an `afterEvaluate` block registered after the plugin is applied.
 
 ### Optional modules
 

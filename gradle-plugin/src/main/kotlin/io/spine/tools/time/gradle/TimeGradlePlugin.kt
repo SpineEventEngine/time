@@ -43,21 +43,25 @@ import org.gradle.api.tasks.SourceSetContainer
  *  - A library declared in the target configuration, or in a configuration it extends
  *    (e.g. `api` for `implementation`), is not added again. The declaration may have no version,
  *    if a BOM provides it.
- *  - A library declared only in another configuration of a source set (e.g. `compileOnly`) is
- *    added with the declared version. If such declarations have different versions, the source
- *    set of the target configuration takes precedence, and then the other source sets go in
- *    the order of their names. A declaration without a version is ignored in this case
- *    because the BOM may not be available to the target configuration.
+ *  - A library declared only in another configuration that forms the compile or runtime
+ *    classpath of a source set (e.g. `compileOnly`) is added with the declared version.
+ *    If such declarations have different versions, the source set of the target configuration
+ *    takes precedence, and then the other source sets go in the order of their names.
+ *    A declaration without a version is ignored in this case because the BOM may not be
+ *    available to the target configuration.
  *
  * An optional library that the project does not declare gets the version of `spine-time`.
  * Otherwise, its transitive dependency on a newer `spine-time` would override the declared one.
+ * The plugin does not read versions from a BOM. If a BOM provides the version of `spine-time`,
+ * declare each enabled optional library without a version too.
  *
  * If no version is found this way, the plugin adds the version it was built with.
  *
  * The following are not declarations, and do not affect the dependencies added by the plugin:
  *  - Dependency constraints, and a BOM without a declaration of the library itself.
  *  - Versions passed to `resolutionStrategy.force(...)`.
- *  - Dependencies added in an `afterEvaluate` block that runs after the one of this plugin.
+ *  - Dependencies in other configurations, such as `annotationProcessor`.
+ *  - Dependencies added in an `afterEvaluate` block registered after the plugin is applied.
  *
  * **Prerequisite:** unless [TimeGradleExtension.addLibraries] is `false`, a JVM language plugin
  * (e.g. `java`, `java-library`, or `kotlin("jvm")`) must be applied to the target project,
@@ -113,7 +117,7 @@ private val Project.timeExtension: TimeGradleExtension
  * Adds the given [artifact] to the [configuration], unless the configuration already has it.
  *
  * Prefers the version declared by the project for the [artifact], then the version of
- * the runtime library used by the [configuration], and then the version of the [artifact].
+ * the runtime library found by [findDeclaredVersion], and then the version of the [artifact].
  */
 private fun Project.addDependency(
     artifact: MavenArtifact,
