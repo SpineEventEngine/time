@@ -121,6 +121,18 @@ internal class PublishedPomIgTest {
         }
 
         @Test
+        fun `another configuration as a strict version`() {
+            val pom = generatePom("""
+                dependencies {
+                    compileOnly("${runtime.group}:${runtime.name}") {
+                        version { strictly("$DECLARED") }
+                    }
+                }
+                """)
+            pom.entriesOf(runtime) shouldContainExactly listOf(PomEntry(DECLARED, "runtime"))
+        }
+
+        @Test
         fun `the project for an optional module`() {
             val pom = generatePom("""
                 spine {

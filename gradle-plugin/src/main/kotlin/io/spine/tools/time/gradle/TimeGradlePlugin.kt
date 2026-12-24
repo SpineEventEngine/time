@@ -22,6 +22,7 @@ import io.spine.tools.meta.MavenArtifact
 import org.gradle.api.Project
 import org.gradle.api.artifacts.Configuration
 import org.gradle.api.artifacts.Dependency
+import org.gradle.api.artifacts.ExternalDependency
 import org.gradle.api.tasks.SourceSetContainer
 
 /**
@@ -44,7 +45,8 @@ import org.gradle.api.tasks.SourceSetContainer
  *    (e.g. `api` for `implementation`), is not added again. The declaration may have no version,
  *    if a BOM provides it.
  *  - A library declared only in another configuration that forms the compile or runtime
- *    classpath of a source set (e.g. `compileOnly`) is added with the declared version.
+ *    classpath of a source set (e.g. `compileOnly`) is added with the declared version,
+ *    including its constraints, such as `strictly`.
  *    If such declarations have different versions, the source set of the target configuration
  *    takes precedence, and then the other source sets go in the order of their names.
  *    A declaration without a version is ignored in this case because the BOM may not be
@@ -117,7 +119,10 @@ private val Project.timeExtension: TimeGradleExtension
  * Adds the given [artifact] to the [configuration], unless the configuration already has it.
  *
  * Prefers the version declared by the project for the [artifact], then the version of
- * the runtime library found by [findDeclaredVersion], and then the version of the [artifact].
+ * the runtime library found by [findDeclaration], and then the version of the [artifact].
+ *
+ * The constraints of the version, such as `strictly`, are kept only if the [artifact] itself
+ * is declared. Those of the runtime library may not suit another artifact.
  */
 private fun Project.addDependency(
     artifact: MavenArtifact,
@@ -135,29 +140,52 @@ private fun Project.addDependency(
     if (config.allDependencies.any { it.isFor(artifact) }) {
         return
     }
-    val version = findDeclaredVersion(artifact, config)
-        ?: findDeclaredVersion(TimeLibrary.runtime, config)
+    val declaration = findDeclaration(artifact, config)
+    val version = (declaration ?: findDeclaration(TimeLibrary.runtime, config))?.version
         ?: artifact.version
-    config.dependencies.add(
-        dependencies.create("${artifact.group}:${artifact.name}:$version")
-    )
+    val dependency = dependencies.create("${artifact.group}:${artifact.name}:$version")
+    if (declaration is ExternalDependency && dependency is ExternalDependency) {
+        dependency.copyVersionConstraint(declaration)
+    }
+    config.dependencies.add(dependency)
 }
 
 /**
- * Finds the version of the [artifact] declared in the [target] configuration, in those it
- * extends, or in the configurations of the source sets, in this order.
+ * Makes this dependency have the same version constraint as the [source].
+ *
+ * The [source] itself is not reused because it may refer to a classifier or a capability.
+ */
+@Suppress("SpreadOperator") // Each call to `reject` replaces the previously rejected versions.
+private fun ExternalDependency.copyVersionConstraint(source: ExternalDependency) {
+    val constraint = source.versionConstraint
+    version { target ->
+        // `strictly` and `require` reset the other values, so they go first.
+        if (constraint.strictVersion.isNotEmpty()) {
+            target.strictly(constraint.strictVersion)
+        } else {
+            target.require(constraint.requiredVersion)
+        }
+        if (constraint.preferredVersion.isNotEmpty()) {
+            target.prefer(constraint.preferredVersion)
+        }
+        target.reject(*constraint.rejectedVersions.toTypedArray())
+    }
+}
+
+/**
+ * Finds the declaration of the [artifact] with a version in the [target] configuration, in those
+ * it extends, or in the configurations of the source sets, in this order.
  *
  * Other configurations, such as the classpath of a code generator, are not searched because
  * they tell what the build tools use, not what the project uses.
  */
-private fun Project.findDeclaredVersion(
+private fun Project.findDeclaration(
     artifact: MavenArtifact,
     target: Configuration
-): String? =
+): Dependency? =
     (target.hierarchy + sourceSetConfigurations(target))
         .flatMap { it.dependencies }
-        .filter { it.isFor(artifact) }
-        .firstNotNullOfOrNull { dependency -> dependency.version?.ifEmpty { null } }
+        .firstOrNull { it.isFor(artifact) && !it.version.isNullOrEmpty() }
 
 /**
  * Obtains the configurations that form the classpaths of the source sets of this project.
