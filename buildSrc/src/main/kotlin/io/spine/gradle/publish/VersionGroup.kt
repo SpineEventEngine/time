@@ -89,9 +89,7 @@ fun Project.versionGroups(vararg groups: VersionGroup) {
 
     val git = Git(rootDir, providers)
     val base = VersionBase({ providers.environmentVariable(it).orNull }, git).find()
-    val baseContent = base?.let {
-        git.executeOrNull("show", "$it:${VersionGradleFile.NAME}")
-    }
+    val baseContent = base?.let { git.show(revision = it, path = VersionGradleFile.NAME) }
     val states = groups.map { group ->
         GroupState(
             property = group.versionProperty,

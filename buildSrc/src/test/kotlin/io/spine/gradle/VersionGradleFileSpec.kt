@@ -14,9 +14,16 @@
 
 package io.spine.gradle
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.spine.gradle.git.Git
+import io.spine.gradle.git.commit
+import java.io.File
+import org.gradle.api.GradleException
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 
 @DisplayName("`VersionGradleFile` should read the publishing version")
 internal class VersionGradleFileSpec {
@@ -92,5 +99,23 @@ internal class VersionGradleFileSpec {
 
         VersionGradleFile.keyForValue(content, "9.9.9") shouldBe null
         VersionGradleFile.valueForKey(content, "missing") shouldBe null
+    }
+
+    @Test
+    fun `from the base branch`(@TempDir dir: File) {
+        val content = "extra.set(\"versionToPublish\", \"2.0.0\")\n"
+        val git = Git(dir)
+        git.execute("init", "--quiet")
+        git.commit()
+        git.execute("update-ref", "refs/remotes/origin/empty", "HEAD")
+        dir.resolve(VersionGradleFile.NAME).writeText(content)
+        git.execute("add", "--all")
+        git.commit()
+        git.execute("update-ref", "refs/remotes/origin/master", "HEAD")
+
+        VersionGradleFile.contentInBase(dir, "master") shouldBe content
+        VersionGradleFile.contentInBase(dir, "empty") shouldBe null
+        shouldThrow<GradleException> { VersionGradleFile.contentInBase(dir, "unknown") }
+            .message shouldContain "fetches the base branch"
     }
 }

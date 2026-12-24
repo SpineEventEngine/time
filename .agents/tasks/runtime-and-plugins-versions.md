@@ -117,11 +117,11 @@ Made in `buildSrc` of `time`, to be proposed to `config` once they work:
    does not suit modules that publish elsewhere, or to Maven Local only. `time` has none.
 3. `PublicationState`: the "nothing to publish" case.
 4. `Cli`: running commands at configuration time, and commands that may fail.
-5. `Git`, new: runs Git commands via `Cli`. `Repository` uses it too.
+5. `Git`, new: runs Git commands via `Cli`. `Repository` and `VersionGradleFile` use it too.
 
 **Do not run `./config/pull` in `time` until `config` has these changes.** It would overwrite
-items 1, 3, 4, and `Repository`; the new files would survive. `cascade` pulls in each wave, so `config`
-must be updated before the next one.
+items 1, 3, 4, `Repository`, and `VersionGradleFile`; the new files would survive. `cascade` pulls
+in each wave, so `config` must be updated before the next one.
 
 Outside `buildSrc`, so left for later: `revalidate-versions.sh` in `config` (judge each version
 on its own), and in `agents`: `version-bumped`, `bump-version`, `api-discovery`, and the version

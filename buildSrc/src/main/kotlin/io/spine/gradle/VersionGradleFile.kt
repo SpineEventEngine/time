@@ -14,6 +14,7 @@
 
 package io.spine.gradle
 
+import io.spine.gradle.git.Git
 import java.io.File
 import org.gradle.api.GradleException
 
@@ -111,50 +112,15 @@ internal object VersionGradleFile {
      * is responsible for fetching it, and failing closed surfaces that misconfiguration instead
      * of silently passing the check.
      */
-    fun contentInBase(rootDir: File, baseRef: String): String? {
-        val result = gitShow(rootDir, "origin/$baseRef:$NAME")
-        if (result.exitCode == 0) {
-            return result.stdout
+    fun contentInBase(rootDir: File, baseRef: String): String? =
+        try {
+            Git(rootDir).show("origin/$baseRef", NAME)
+        } catch (e: IllegalStateException) {
+            throw GradleException(
+                "Unable to read `$NAME` from base `origin/$baseRef`: ${e.message}\n" +
+                        "Ensure the Version Guard workflow fetches the base branch" +
+                        " before this check.",
+                e
+            )
         }
-        // `git show` reports a missing path with these phrasings; everything else
-        // (e.g. an unresolvable ref) is a configuration error we must not swallow.
-        val missingPath = result.stderr.contains("does not exist") ||
-                result.stderr.contains("exists on disk, but not in")
-        if (missingPath) {
-            return null
-        }
-        throw GradleException(
-            "Unable to read `$NAME` from base `origin/$baseRef` " +
-                    "(git exit code ${result.exitCode}): ${result.stderr.trim()}.\n" +
-                    "Ensure the Version Guard workflow fetches the base branch before this check."
-        )
-    }
-}
-
-/**
- * The outcome of a `git` invocation: its [exitCode] and the captured [stdout] and [stderr].
- *
- * @property exitCode The process exit code; `0` on success.
- * @property stdout The captured standard output stream.
- * @property stderr The captured standard error stream.
- */
-private data class GitResult(val exitCode: Int, val stdout: String, val stderr: String)
-
-private fun gitShow(rootDir: File, spec: String): GitResult {
-    // Redirect to files rather than reading the process pipes sequentially: draining
-    // stdout fully before stderr can deadlock if a stream fills its pipe buffer.
-    val outFile = File.createTempFile("git-show", ".out")
-    val errFile = File.createTempFile("git-show", ".err")
-    try {
-        val exitCode = ProcessBuilder("git", "show", spec)
-            .directory(rootDir)
-            .redirectOutput(outFile)
-            .redirectError(errFile)
-            .start()
-            .waitFor()
-        return GitResult(exitCode, outFile.readText(), errFile.readText())
-    } finally {
-        outFile.delete()
-        errFile.delete()
-    }
 }

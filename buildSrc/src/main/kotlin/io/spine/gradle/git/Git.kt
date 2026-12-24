@@ -60,6 +60,29 @@ class Git(workingDir: File, providers: ProviderFactory? = null) {
      */
     fun executeOrNull(vararg args: String): String? = cli.executeOrNull(COMMAND, *args)
 
+    /**
+     * Reads the file at the given [revision].
+     *
+     * @param revision The commit, or a name resolved to it, such as `origin/master`.
+     * @param path The path to the file relative to the root of the repository.
+     * @return the content of the file, or `null` if there is no such file at the [revision].
+     * @throws IllegalStateException if the file cannot be read for any other reason, e.g.,
+     *   if the [revision] is not known.
+     */
+    fun show(revision: String, path: String): String? =
+        try {
+            execute("show", "$revision:$path")
+        } catch (e: IllegalStateException) {
+            val message = e.message.orEmpty()
+            // `git show` reports a missing path with these phrasings.
+            val missingPath = message.contains("does not exist") ||
+                    message.contains("exists on disk, but not in")
+            if (!missingPath) {
+                throw e
+            }
+            null
+        }
+
     private companion object {
         const val COMMAND = "git"
     }

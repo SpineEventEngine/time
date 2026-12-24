@@ -58,4 +58,30 @@ internal class GitSpec {
             .message shouldContain "`git rev-parse --verify HEAD`"
         git.executeOrNull("rev-parse", "--verify", "HEAD") shouldBe null
     }
+
+    @Test
+    fun `read a file at a revision`() {
+        workingDir.resolve("committed.txt").writeText("old")
+        git.execute("add", "--all")
+        git.commit()
+        workingDir.resolve("committed.txt").writeText("new")
+        workingDir.resolve("added.txt").writeText("new")
+
+        git.show("HEAD", "committed.txt") shouldBe "old"
+        // Git reports a missing file differently if it is in the working tree.
+        git.show("HEAD", "added.txt") shouldBe null
+        git.show("HEAD", "missing.txt") shouldBe null
+        shouldThrow<IllegalStateException> { git.show("origin/master", "committed.txt") }
+    }
+}
+
+/**
+ * Commits the staged changes regardless of the Git configuration of the user.
+ */
+internal fun Git.commit() {
+    execute(
+        "-c", "user.name=Test", "-c", "user.email=test@example.com",
+        "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+        "commit", "--quiet", "--allow-empty", "--message=Test"
+    )
 }
