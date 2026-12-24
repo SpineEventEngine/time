@@ -27,7 +27,7 @@ import org.junit.jupiter.api.io.TempDir
 import org.w3c.dom.Element
 
 /**
- * Runs real builds, and checks the Time libraries in the POM files they generate.
+ * Runs real builds and checks the Time libraries in the POM files they generate.
  *
  * The builds do not resolve the libraries, so the declared versions may not exist.
  */
@@ -108,6 +108,19 @@ internal class PublishedPomIgTest {
         }
 
         @Test
+        fun `the source set of 'implementation', if other source sets declare other versions`() {
+            // The name of the added source set precedes `main` alphabetically.
+            val pom = generatePom("""
+                sourceSets.create("additional")
+                dependencies {
+                    "additionalImplementation"("${runtime.declared("1.0.0")}")
+                    compileOnly("${runtime.declared()}")
+                }
+                """)
+            pom.entriesOf(runtime) shouldContainExactly listOf(PomEntry(DECLARED, "runtime"))
+        }
+
+        @Test
         fun `the project for an optional module`() {
             val pom = generatePom("""
                 spine {
@@ -123,6 +136,49 @@ internal class PublishedPomIgTest {
                     listOf(PomEntry(DECLARED, "runtime"))
             pom.entriesOf(runtime) shouldContainExactly
                     listOf(PomEntry(runtime.version, "runtime"))
+        }
+    }
+
+    @Nested
+    inner class `have an undeclared optional module with the version of 'spine-time'` {
+
+        @Test
+        fun `declared in 'implementation'`() {
+            val pom = generatePom("""
+                $enableExtensions
+                dependencies {
+                    compileOnly("${runtime.declared("1.0.0")}")
+                    implementation("${runtime.declared()}")
+                }
+                """)
+            pom.shouldHaveExtensions(DECLARED)
+        }
+
+        @Test
+        fun `declared in another configuration`() {
+            val pom = generatePom("""
+                $enableExtensions
+                dependencies {
+                    compileOnly("${runtime.declared()}")
+                }
+                """)
+            pom.shouldHaveExtensions(DECLARED)
+        }
+
+        @Test
+        fun `recorded in the plugin, if the project does not declare it`() {
+            val pom = generatePom(enableExtensions)
+            pom.shouldHaveExtensions(runtime.version)
+        }
+
+        private val enableExtensions =
+            "spine { time { useJavaExtensions.set(true); useKotlinExtensions.set(true) } }"
+
+        private fun File.shouldHaveExtensions(version: String) {
+            val expected = listOf(PomEntry(version, "runtime"))
+            entriesOf(runtime) shouldContainExactly expected
+            entriesOf(javaExtensions) shouldContainExactly expected
+            entriesOf(TimeLibrary.kotlinExtensions) shouldContainExactly expected
         }
     }
 
@@ -223,7 +279,7 @@ internal class PublishedPomIgTest {
 }
 
 /**
- * The version which differs from the one recorded in the plugin.
+ * The version that differs from the one recorded in the plugin.
  */
 private const val DECLARED = "2.0.0"
 

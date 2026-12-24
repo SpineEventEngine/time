@@ -16,6 +16,7 @@ package io.spine.tools.time.gradle
 
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.shouldBe
 import io.spine.tools.gradle.lib.spineExtension
 import io.spine.tools.meta.MavenArtifact
 import org.gradle.api.Project
@@ -95,6 +96,23 @@ internal class TimeGradlePluginSpec {
             }
             project.hasDependency(TimeLibrary.testLib, testImplementation).shouldBeFalse()
         }
+
+        @Test
+        fun `true, adds 'time-testlib' with the declared version of 'spine-time'`() {
+            val runtime = TimeLibrary.runtime
+            val declared = "2.0.0"
+            val project = buildProject(
+                declare = {
+                    dependencies.add(
+                        "implementation", "${runtime.group}:${runtime.name}:$declared"
+                    )
+                }
+            ) { useTestLib.set(true) }
+
+            val testLib = project.configurations.getByName(testImplementation).dependencies
+                .single { it.name == TimeLibrary.testLib.name }
+            testLib.version shouldBe declared
+        }
     }
 }
 
@@ -103,10 +121,14 @@ internal class TimeGradlePluginSpec {
  * then evaluates it so that all `afterEvaluate` callbacks — including optional-dependency
  * resolution — are executed.
  */
-private fun buildProject(configure: TimeGradleExtension.() -> Unit): Project {
+private fun buildProject(
+    declare: Project.() -> Unit = {},
+    configure: TimeGradleExtension.() -> Unit
+): Project {
     val project = ProjectBuilder.builder().build()
     project.plugins.apply("java")
     project.plugins.apply(TimeGradlePlugin::class.java)
+    project.declare()
     project.spineExtension<TimeGradleExtension>().configure()
     @Suppress("UnstableApiUsage")
     (project as ProjectInternal).evaluate()

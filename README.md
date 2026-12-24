@@ -52,15 +52,22 @@ in the `dependencies` block. The plugin then uses your version instead of its ow
 
 ```kotlin
 dependencies {
-    implementation("io.spine:spine-time:$version")
+    implementation("io.spine:spine-time:$spineTimeVersion")
 }
 ```
 
-The version may also come from a BOM. In this case, declare the library without a version in
-`implementation` or `api` (`testImplementation` for `time-testlib`).
+An optional module that you enable but do not declare gets the version of your `spine-time`.
 
-A version passed to `resolutionStrategy.force(...)` is not a declaration. It does not change
-the version in the published POM.
+The version may also come from a BOM. In this case, declare the library without a version in
+`implementation` or `api` (`testImplementation` for `time-testlib`). Do the same for each optional
+module you enable, because the plugin does not read versions from a BOM.
+
+The plugin does not treat the following as declarations:
+
+- a dependency constraint, or a BOM without a declaration of the library itself;
+- a version passed to `resolutionStrategy.force(...)`, which by default does not change
+  the version in the published POM either;
+- a dependency added in an `afterEvaluate` block that runs after the one of the plugin.
 
 ### Optional modules
 
@@ -80,8 +87,8 @@ All three flags default to `false`.
 
 ### Opting out of the libraries
 
-If a module does not use Spine Time, for example when the plugin is applied to all the modules of
-a project, tell the plugin not to add the libraries:
+A build may apply the plugin to all the modules of a project, including those that do not use
+Spine Time. In such a module, tell the plugin not to add the libraries:
 
 ```kotlin
 spine {
@@ -100,7 +107,7 @@ If you prefer to manage the dependency directly rather than through the plugin:
 
 ```kotlin
 dependencies {
-    implementation("io.spine:spine-time:$version")
+    implementation("io.spine:spine-time:$spineTimeVersion")
 }
 ```
 

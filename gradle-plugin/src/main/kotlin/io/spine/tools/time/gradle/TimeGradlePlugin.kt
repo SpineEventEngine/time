@@ -27,7 +27,7 @@ import org.gradle.api.tasks.SourceSetContainer
 /**
  * Gradle plugin that configures the Spine Time library in a project.
  *
- * When the project is evaluated, the plugin:
+ * After the project is evaluated, the plugin:
  *  1. Adds `io.spine:spine-time` as an `implementation` dependency.
  *  2. Adds `io.spine:spine-time-java` if [TimeGradleExtension.useJavaExtensions] is `true`.
  *  3. Adds `io.spine:spine-time-kotlin` if [TimeGradleExtension.useKotlinExtensions] is `true`.
@@ -39,22 +39,29 @@ import org.gradle.api.tasks.SourceSetContainer
  * ### Versions of the added libraries
  *
  * If the project declares one of these libraries, the plugin respects the declaration,
- * no matter if it is made before or after the plugin is applied:
+ * whether it is made before or after the plugin is applied:
  *  - A library declared in the target configuration, or in a configuration it extends
  *    (e.g. `api` for `implementation`), is not added again. The declaration may have no version,
  *    if a BOM provides it.
  *  - A library declared only in another configuration of a source set (e.g. `compileOnly`) is
- *    added with the declared version. A declaration without a version is ignored in this case
+ *    added with the declared version. If such declarations have different versions, the source
+ *    set of the target configuration takes precedence, and then the other source sets go in
+ *    the order of their names. A declaration without a version is ignored in this case
  *    because the BOM may not be available to the target configuration.
  *
- * Otherwise, the plugin adds the version it was built with.
+ * An optional library that the project does not declare gets the version of `spine-time`.
+ * Otherwise, its transitive dependency on a newer `spine-time` would override the declared one.
  *
- * Versions passed to `resolutionStrategy.force(...)` are not declarations. They do not affect
- * the dependencies added by the plugin, and do not get into the published POM.
+ * If no version is found this way, the plugin adds the version it was built with.
  *
- * **Prerequisite:** a JVM language plugin (e.g. `java`, `java-library`, or `kotlin("jvm")`)
- * must be applied to the target project, so that the `implementation` and `testImplementation`
- * configurations exist when the project is evaluated.
+ * The following are not declarations, and do not affect the dependencies added by the plugin:
+ *  - Dependency constraints, and a BOM without a declaration of the library itself.
+ *  - Versions passed to `resolutionStrategy.force(...)`.
+ *  - Dependencies added in an `afterEvaluate` block that runs after the one of this plugin.
+ *
+ * **Prerequisite:** unless [TimeGradleExtension.addLibraries] is `false`, a JVM language plugin
+ * (e.g. `java`, `java-library`, or `kotlin("jvm")`) must be applied to the target project,
+ * so that the target configurations exist when the project is evaluated.
  */
 public class TimeGradlePlugin : LibraryPlugin<TimeGradleExtension>(
     DslSpec(TimeGradleExtension.NAME, TimeGradleExtension::class)
@@ -67,9 +74,13 @@ public class TimeGradlePlugin : LibraryPlugin<TimeGradleExtension>(
     }
 }
 
+private const val TEST_IMPLEMENTATION = "testImplementation"
+
 /**
  * Adds the dependencies after the project is evaluated, so that the declarations made in
  * the `dependencies` block and the values set in [TimeGradleExtension] are taken into account.
+ *
+ * The runtime library goes first because the versions of the optional ones may depend on it.
  */
 private fun Project.configureTime() {
     afterEvaluate {
@@ -84,7 +95,7 @@ private fun Project.configureTime() {
             addDependency(TimeLibrary.kotlinExtensions)
         }
         if (timeExtension.useTestLib.get()) {
-            addDependency(TimeLibrary.testLib, "testImplementation")
+            addDependency(TimeLibrary.testLib, TEST_IMPLEMENTATION)
         }
     }
 }
@@ -101,7 +112,8 @@ private val Project.timeExtension: TimeGradleExtension
 /**
  * Adds the given [artifact] to the [configuration], unless the configuration already has it.
  *
- * Prefers the version declared by the project to the version of the [artifact].
+ * Prefers the version declared by the project for the [artifact], then the version of
+ * the runtime library used by the [configuration], and then the version of the [artifact].
  */
 private fun Project.addDependency(
     artifact: MavenArtifact,
@@ -110,7 +122,7 @@ private fun Project.addDependency(
     val config = configurations.findByName(configuration)
         ?: error(
             "Configuration '$configuration' not found in project '$path'. " + when (configuration) {
-                "testImplementation" ->
+                TEST_IMPLEMENTATION ->
                     "Ensure a test source set is present, or set `useTestLib = false`."
                 else ->
                     "Apply a JVM language plugin along with 'io.spine.time'."
@@ -119,30 +131,39 @@ private fun Project.addDependency(
     if (config.allDependencies.any { it.isFor(artifact) }) {
         return
     }
-    val coordinates = findDeclaredVersion(artifact)
-        ?.let { version -> "${artifact.group}:${artifact.name}:$version" }
-        ?: artifact.coordinates
-    config.dependencies.add(dependencies.create(coordinates))
+    val version = findDeclaredVersion(artifact, config)
+        ?: findDeclaredVersion(TimeLibrary.runtime, config)
+        ?: artifact.version
+    config.dependencies.add(
+        dependencies.create("${artifact.group}:${artifact.name}:$version")
+    )
 }
 
 /**
- * Finds the version of the [artifact] declared in the configurations of the source sets.
+ * Finds the version of the [artifact] declared in the [target] configuration, in those it
+ * extends, or in the configurations of the source sets, in this order.
  *
  * Other configurations, such as the classpath of a code generator, are not searched because
- * they tell what the build tools use, and not what the project uses.
+ * they tell what the build tools use, not what the project uses.
  */
-private fun Project.findDeclaredVersion(artifact: MavenArtifact): String? =
-    sourceSetConfigurations()
+private fun Project.findDeclaredVersion(
+    artifact: MavenArtifact,
+    target: Configuration
+): String? =
+    (target.hierarchy + sourceSetConfigurations(target))
         .flatMap { it.dependencies }
         .filter { it.isFor(artifact) }
         .firstNotNullOfOrNull { dependency -> dependency.version?.ifEmpty { null } }
 
 /**
  * Obtains the configurations that form the classpaths of the source sets of this project.
+ *
+ * Those of the source set to which the [target] configuration belongs go first.
  */
-private fun Project.sourceSetConfigurations(): Set<Configuration> {
+private fun Project.sourceSetConfigurations(target: Configuration): Set<Configuration> {
     val sourceSets = extensions.findByType(SourceSetContainer::class.java) ?: return emptySet()
     return sourceSets
+        .sortedByDescending { it.implementationConfigurationName == target.name }
         .flatMap {
             listOf(it.compileClasspathConfigurationName, it.runtimeClasspathConfigurationName)
         }
