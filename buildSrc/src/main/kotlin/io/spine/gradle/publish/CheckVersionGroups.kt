@@ -14,8 +14,8 @@
 
 package io.spine.gradle.publish
 
-import io.spine.gradle.Cli
 import io.spine.gradle.VersionGradleFile
+import io.spine.gradle.git.Git
 import io.spine.gradle.isSnapshot
 import java.io.Serializable
 import java.net.URI
@@ -108,10 +108,10 @@ abstract class CheckVersionGroups : DefaultTask() {
      * including those not committed yet.
      */
     private fun changedFiles(base: String, paths: List<String>): List<String> {
-        val cli = Cli(rootDir.get().asFile)
-        val tracked = cli.execute(listOf("git", "diff", "--name-only", base, "--") + paths)
-        val untracked = cli.execute(
-            listOf("git", "ls-files", "--others", "--exclude-standard", "--") + paths
+        val git = Git(rootDir.get().asFile)
+        val tracked = git.execute(listOf("diff", "--name-only", base, "--") + paths)
+        val untracked = git.execute(
+            listOf("ls-files", "--others", "--exclude-standard", "--") + paths
         )
         return (tracked.lines() + untracked.lines()).filter { it.isNotBlank() }
     }

@@ -15,9 +15,9 @@
 package io.spine.gradle.publish
 
 import io.spine.gradle.Build
-import io.spine.gradle.Cli
 import io.spine.gradle.SpineTaskGroup
 import io.spine.gradle.VersionGradleFile
+import io.spine.gradle.git.Git
 import io.spine.gradle.github.pages.TaskName.publishApiDocs
 import org.gradle.api.Project
 import org.gradle.api.publish.maven.tasks.AbstractPublishToMaven
@@ -87,10 +87,10 @@ fun Project.versionGroups(vararg groups: VersionGroup) {
     checkUses(groups.toList())
     checkModules(groups.toList())
 
-    val cli = Cli(rootDir, providers)
-    val base = VersionBase({ providers.environmentVariable(it).orNull }, cli).find()
+    val git = Git(rootDir, providers)
+    val base = VersionBase({ providers.environmentVariable(it).orNull }, git).find()
     val baseContent = base?.let {
-        cli.executeOrNull("git", "show", "$it:${VersionGradleFile.NAME}")
+        git.executeOrNull("show", "$it:${VersionGradleFile.NAME}")
     }
     val states = groups.map { group ->
         GroupState(

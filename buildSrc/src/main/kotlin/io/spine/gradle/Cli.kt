@@ -29,18 +29,18 @@ import org.gradle.api.provider.ProviderFactory
 /**
  * Executes a process from Gradle code.
  *
- * @param workingFolder The directory in which the commands are executed.
+ * @param workingDir The directory in which the commands are executed.
  * @param providers If given, the commands are executed via [ProviderFactory.exec]. Pass it when
  *   executing commands at configuration time, because Gradle does not support starting processes
  *   directly at that time if the configuration cache is on.
  */
-class Cli(private val workingFolder: File, private val providers: ProviderFactory? = null) {
+class Cli(private val workingDir: File, private val providers: ProviderFactory? = null) {
 
     /**
      * Executes the given terminal command and retrieves the command output.
      *
      * Runs the given command, the program followed by its arguments, in
-     * the [workingFolder].
+     * the [workingDir].
      *
      * If the execution is successful, returns the command output.
      * Throws an [IllegalStateException] otherwise.
@@ -97,7 +97,7 @@ class Cli(private val workingFolder: File, private val providers: ProviderFactor
 
     private fun executeVia(providers: ProviderFactory, command: List<String>): Result {
         val execution = providers.exec {
-            workingDir = workingFolder
+            workingDir = this@Cli.workingDir
             commandLine(command)
             isIgnoreExitValue = true
         }
@@ -118,7 +118,7 @@ class Cli(private val workingFolder: File, private val providers: ProviderFactor
         val errWriter = StringWriter()
 
         val builder = ProcessBuilder(command).apply {
-            directory(workingFolder)
+            directory(workingDir)
             redirectOutput(PIPE)
             redirectError(PIPE)
         }

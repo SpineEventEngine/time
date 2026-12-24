@@ -15,7 +15,7 @@
 package io.spine.gradle.publish
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import io.spine.gradle.Cli
+import io.spine.gradle.git.Git
 import java.io.File
 
 /**
@@ -29,11 +29,11 @@ import java.io.File
  *    `origin`. If there are several, the one closest to `HEAD` is used.
  *
  * @param env Obtains the value of an environment variable.
- * @param cli Executes commands in the project directory.
+ * @param git Executes Git commands in the project directory.
  */
 internal class VersionBase(
     private val env: (String) -> String?,
-    private val cli: Cli
+    private val git: Git
 ) {
 
     /**
@@ -59,7 +59,7 @@ internal class VersionBase(
             return null
         }
         return resolve(commit) ?: run {
-            git("fetch", "--no-tags", "--depth=1", "origin", commit)
+            git.executeOrNull("fetch", "--no-tags", "--depth=1", "origin", commit)
             resolve(commit)
         }
     }
@@ -70,21 +70,19 @@ internal class VersionBase(
             ?.let { resolve("refs/remotes/origin/$it") }
 
     private fun branchingPoint(): String? =
-        git("for-each-ref", "--format=%(refname)", "refs/remotes/origin/")
+        git.executeOrNull("for-each-ref", "--format=%(refname)", "refs/remotes/origin/")
             .orEmpty()
             .lines()
             .filter { isProtected(it) }
-            .mapNotNull { git("merge-base", "HEAD", it)?.trim() }
+            .mapNotNull { git.executeOrNull("merge-base", "HEAD", it)?.trim() }
             .distinct()
             .minByOrNull { distanceToHead(it) }
 
-    private fun git(vararg args: String): String? = cli.executeOrNull("git", *args)
-
     private fun distanceToHead(commit: String): Int =
-        git("rev-list", "--count", "$commit..HEAD")?.trim()?.toInt() ?: Int.MAX_VALUE
+        git.executeOrNull("rev-list", "--count", "$commit..HEAD")?.trim()?.toInt() ?: Int.MAX_VALUE
 
     private fun resolve(revision: String): String? =
-        git("rev-parse", "--verify", "--quiet", "$revision^{commit}")?.trim()
+        git.executeOrNull("rev-parse", "--verify", "--quiet", "$revision^{commit}")?.trim()
 
     private companion object {
 
