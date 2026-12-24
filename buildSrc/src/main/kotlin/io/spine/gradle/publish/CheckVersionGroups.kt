@@ -58,10 +58,16 @@ abstract class CheckVersionGroups : DefaultTask() {
     abstract val baseRequired: Property<Boolean>
 
     /**
-     * The URLs of Maven repositories in which to look for published artifacts.
+     * The URL of the Maven repository in which to look for published snapshots.
      */
     @get:Input
-    abstract val repositories: ListProperty<String>
+    abstract val snapshots: Property<String>
+
+    /**
+     * The URL of the Maven repository in which to look for published releases.
+     */
+    @get:Input
+    abstract val releases: Property<String>
 
     /**
      * Tells whether the build publishes a commit that is merged already.
@@ -116,13 +122,17 @@ abstract class CheckVersionGroups : DefaultTask() {
         return (tracked.lines() + untracked.lines()).filter { it.isNotBlank() }
     }
 
-    private fun isPublished(artifact: String, version: String): Boolean =
-        repositories.get().any { repository ->
-            val url = URI.create("$repository/$artifact/${MavenMetadata.FILE_NAME}").toURL()
-            MavenMetadata.fetchAndParse(url)
-                ?.let { version in it.versioning.versions }
-                ?: false
-        }
+    /**
+     * Tells if the [artifact] has the given [version] published.
+     *
+     * Makes one request, as the version tells which of the repositories it is published to.
+     */
+    private fun isPublished(artifact: String, version: String): Boolean {
+        val repository = if (version.isSnapshot()) snapshots.get() else releases.get()
+        val url = URI.create("$repository/$artifact/${MavenMetadata.FILE_NAME}").toURL()
+        val metadata = MavenMetadata.fetchAndParse(url)
+        return metadata != null && version in metadata.versioning.versions
+    }
 }
 
 /**

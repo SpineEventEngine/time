@@ -48,6 +48,7 @@ internal class VersionGroupsIgTest {
     private val projectDir get() = workDir.resolve("project")
     private val git get() = Git(projectDir)
     private val remote get() = workDir.resolve("remote")
+    private val releases get() = workDir.resolve("releases")
     private val mavenLocal get() = workDir.resolve("m2")
 
     @BeforeEach
@@ -55,12 +56,7 @@ internal class VersionGroupsIgTest {
         listOf("lib", "plugin").forEach {
             write("$it/src/main/resources/code.txt", "old")
             write("$it/build.gradle.kts", "")
-            val metadata = remote.resolve("io/spine/sample/$it/maven-metadata.xml")
-            metadata.parentFile.mkdirs()
-            metadata.writeText(
-                "<metadata><versioning><versions><version>$OLD</version></versions>" +
-                        "</versioning></metadata>"
-            )
+            list(module = it, version = OLD, repository = remote)
         }
         write("settings.gradle.kts", """
             rootProject.name = "grouped"
@@ -106,6 +102,18 @@ internal class VersionGroupsIgTest {
             gradle("publishToMavenLocal").buildAndFail().output shouldContain message
             git.commitAll()
             gradle("publishToMavenLocal").buildAndFail().output shouldContain message
+        }
+
+        @Test
+        fun `look for a version only in the repository it is published to`() {
+            list(module = "lib", version = NEW, repository = releases)
+            setVersions(lib = NEW, plugin = OLD)
+            gradle("checkVersionIncrement").build()
+
+            list(module = "lib", version = RELEASE, repository = releases)
+            setVersions(lib = RELEASE, plugin = OLD)
+            gradle("checkVersionIncrement").buildAndFail().output shouldContain
+                    "the version `$RELEASE` of `io/spine/sample/lib` is published already"
         }
 
         @Test
@@ -409,7 +417,8 @@ internal class VersionGroupsIgTest {
             }
 
             tasks.withType<CheckVersionGroups>().configureEach {
-                repositories.set(listOf(remote.toString().removeSuffix("/")))
+                snapshots.set(remote.toString().removeSuffix("/"))
+                releases.set("${releases.toURI().toString().removeSuffix("/")}")
             }
 
             tasks.register("printVersions") {
@@ -429,6 +438,18 @@ internal class VersionGroupsIgTest {
             parentFile.mkdirs()
             writeText(content.trimIndent())
         }
+    }
+
+    /**
+     * Makes the Maven metadata of the [module] in the [repository] list only the [version].
+     */
+    private fun list(module: String, version: String, repository: File) {
+        val metadata = repository.resolve("io/spine/sample/$module/maven-metadata.xml")
+        metadata.parentFile.mkdirs()
+        metadata.writeText(
+            "<metadata><versioning><versions><version>$version</version></versions>" +
+                    "</versioning></metadata>"
+        )
     }
 
     /**
@@ -452,3 +473,4 @@ internal class VersionGroupsIgTest {
 
 private const val OLD = "2.0.0-M2-SNAPSHOT.001"
 private const val NEW = "2.0.0-M2-SNAPSHOT.002"
+private const val RELEASE = "2.0.0-M2"

@@ -247,7 +247,8 @@ private fun Project.registerCheck(
     group = SpineTaskGroup.name
     description = "Verifies that the version of each changed group of modules was incremented"
     rootDir.set(this@registerCheck.rootDir)
-    repositories.set(CloudArtifactRegistry.repository.targets())
+    snapshots.set(CloudArtifactRegistry.repository.target(snapshots = true))
+    releases.set(CloudArtifactRegistry.repository.target(snapshots = false))
     if (base != null) {
         baseCommit.set(base)
     }
