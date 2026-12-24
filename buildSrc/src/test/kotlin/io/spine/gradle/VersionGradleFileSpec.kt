@@ -18,7 +18,10 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.spine.gradle.git.Git
-import io.spine.gradle.git.commit
+import io.spine.gradle.git.commitAll
+import io.spine.gradle.git.commitStaged
+import io.spine.gradle.git.init
+import io.spine.gradle.git.setRemoteBranch
 import java.io.File
 import org.gradle.api.GradleException
 import org.junit.jupiter.api.DisplayName
@@ -105,13 +108,12 @@ internal class VersionGradleFileSpec {
     fun `from the base branch`(@TempDir dir: File) {
         val content = "extra.set(\"versionToPublish\", \"2.0.0\")\n"
         val git = Git(dir)
-        git.execute("init", "--quiet")
-        git.commit()
-        git.execute("update-ref", "refs/remotes/origin/empty", "HEAD")
+        git.init()
+        git.commitStaged()
+        git.setRemoteBranch("empty")
         dir.resolve(VersionGradleFile.NAME).writeText(content)
-        git.execute("add", "--all")
-        git.commit()
-        git.execute("update-ref", "refs/remotes/origin/master", "HEAD")
+        git.commitAll()
+        git.setRemoteBranch("master")
 
         VersionGradleFile.contentInBase(dir, "master") shouldBe content
         VersionGradleFile.contentInBase(dir, "empty") shouldBe null

@@ -35,7 +35,7 @@ internal class GitSpec {
     @BeforeEach
     fun initRepository() {
         git = Git(workingDir)
-        git.execute("init", "--quiet", "--initial-branch=work")
+        git.init()
     }
 
     @Test
@@ -62,8 +62,7 @@ internal class GitSpec {
     @Test
     fun `read a file at a revision`() {
         workingDir.resolve("committed.txt").writeText("old")
-        git.execute("add", "--all")
-        git.commit()
+        git.commitAll()
         workingDir.resolve("committed.txt").writeText("new")
         workingDir.resolve("added.txt").writeText("new")
 
@@ -73,15 +72,49 @@ internal class GitSpec {
         git.show("HEAD", "missing.txt") shouldBe null
         shouldThrow<IllegalStateException> { git.show("origin/master", "committed.txt") }
     }
-}
 
-/**
- * Commits the staged changes regardless of the Git configuration of the user.
- */
-internal fun Git.commit() {
-    execute(
-        "-c", "user.name=Test", "-c", "user.email=test@example.com",
-        "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
-        "commit", "--quiet", "--allow-empty", "--message=Test"
-    )
+    @Test
+    fun `tell about each command before executing it`() {
+        val commands = mutableListOf<String>()
+        val telling = Git(workingDir) { commands.add(it) }
+
+        telling.execute("symbolic-ref", "HEAD")
+        telling.executeOrNull("rev-parse", "--verify", "HEAD")
+
+        commands shouldBe listOf("git symbolic-ref HEAD", "git rev-parse --verify HEAD")
+    }
+
+    @Test
+    fun `set options, and commit all changes`() {
+        git.config("user.name", "Committer")
+        git.config("user.email", "committer@example.com")
+        git.config("commit.gpgsign", "false")
+        git.config("core.hooksPath", "/dev/null")
+        workingDir.resolve("file.txt").writeText("content")
+
+        git.addAll()
+        git.commit("Add a file.")
+        git.show("HEAD", "file.txt") shouldBe "content"
+
+        git.commit("Change nothing.")
+        git.execute("log", "--format=%an: %s") shouldBe
+                "Committer: Change nothing.\nCommitter: Add a file.\n"
+    }
+
+    @Test
+    fun `clone a repository, and fetch from it`(@TempDir cloneDir: File) {
+        git.commitStaged()
+        val clone = Git(cloneDir)
+        clone.clone(workingDir.path, listOf("--quiet", "--single-branch"))
+        clone.head() shouldBe git.head()
+
+        git.commitStaged()
+        git.execute("branch", "other")
+        clone.fetch()
+        clone.execute("rev-parse", "origin/work").trim() shouldBe git.head()
+        clone.executeOrNull("rev-parse", "--verify", "origin/other") shouldBe null
+
+        clone.fetch("+refs/heads/other:refs/remotes/origin/other")
+        clone.execute("rev-parse", "origin/other").trim() shouldBe git.head()
+    }
 }

@@ -16,6 +16,12 @@ package io.spine.gradle.publish
 
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.spine.gradle.git.Git
+import io.spine.gradle.git.commitAll
+import io.spine.gradle.git.commitStaged
+import io.spine.gradle.git.head
+import io.spine.gradle.git.init
+import io.spine.gradle.git.setRemoteBranch
 import java.io.File
 import org.gradle.testkit.runner.GradleRunner
 import org.junit.jupiter.api.BeforeEach
@@ -40,6 +46,7 @@ internal class VersionGroupsIgTest {
     lateinit var workDir: File
 
     private val projectDir get() = workDir.resolve("project")
+    private val git get() = Git(projectDir)
     private val remote get() = workDir.resolve("remote")
     private val mavenLocal get() = workDir.resolve("m2")
 
@@ -63,9 +70,9 @@ internal class VersionGroupsIgTest {
         write(".gitignore", ".gradle\nbuild\n")
         write("build.gradle.kts", buildScript())
         setVersions(lib = OLD, plugin = OLD)
-        git("init", "--quiet", "--initial-branch=work")
-        commit()
-        git("update-ref", "refs/remotes/origin/master", "HEAD")
+        git.init()
+        git.commitAll()
+        git.setRemoteBranch("master")
     }
 
     @Nested
@@ -97,7 +104,7 @@ internal class VersionGroupsIgTest {
 
             val message = "`toolsVersion` must be incremented"
             gradle("publishToMavenLocal").buildAndFail().output shouldContain message
-            commit()
+            git.commitAll()
             gradle("publishToMavenLocal").buildAndFail().output shouldContain message
         }
 
@@ -105,7 +112,7 @@ internal class VersionGroupsIgTest {
         fun `accept changes in a module which publishes nothing`() {
             write("docs/build.gradle.kts", "// New.")
             write("docs/src/main/resources/page.md", "new")
-            commit()
+            git.commitAll()
 
             gradle("checkVersionIncrement").build()
         }
@@ -135,9 +142,9 @@ internal class VersionGroupsIgTest {
 
         @Test
         fun `publish all groups if the base has no version file`() {
-            git("rm", "--quiet", "--cached", "version.gradle.kts")
-            commitStaged()
-            git("update-ref", "refs/remotes/origin/master", "HEAD")
+            git.execute("rm", "--quiet", "--cached", "version.gradle.kts")
+            git.commitStaged()
+            git.setRemoteBranch("master")
             setVersions(lib = NEW, plugin = NEW)
 
             gradle("publishToMavenLocal").build()
@@ -163,8 +170,8 @@ internal class VersionGroupsIgTest {
          */
         private fun pushChangeTo(vararg branches: String) {
             write("lib/src/main/resources/code.txt", "new")
-            commit()
-            branches.forEach { git("update-ref", "refs/remotes/origin/$it", "HEAD") }
+            git.commitAll()
+            branches.forEach { git.setRemoteBranch(it) }
         }
 
         @Test
@@ -250,9 +257,9 @@ internal class VersionGroupsIgTest {
 
         @Test
         fun `fail publishing if changed code comes with the version of another merge`() {
-            val before = head()
+            val before = git.head()
             write("lib/src/main/resources/code.txt", "new")
-            commit()
+            git.commitAll()
 
             val output = gradle("publicationState", env = pushEvent(before)).buildAndFail().output
 
@@ -262,9 +269,9 @@ internal class VersionGroupsIgTest {
         @Test
         fun `fail publishing if the version of an unchanged group is missing`() {
             remote.resolve("io/spine/sample/lib/maven-metadata.xml").delete()
-            val before = head()
+            val before = git.head()
             setVersions(lib = OLD, plugin = NEW)
-            commit()
+            git.commitAll()
 
             val output = gradle("publicationState", env = pushEvent(before)).buildAndFail().output
 
@@ -273,9 +280,9 @@ internal class VersionGroupsIgTest {
 
         @Test
         fun `pass a repeated run of a push`() {
-            val before = head()
+            val before = git.head()
             setVersions(lib = OLD, plugin = NEW)
-            commit()
+            git.commitAll()
             val env = pushEvent(before)
 
             gradle("publicationState", "publish", env = env).build()
@@ -285,12 +292,12 @@ internal class VersionGroupsIgTest {
 
         @Test
         fun `compare a push to 'master' with the commit before it`() {
-            val before = head()
+            val before = git.head()
             setVersions(lib = OLD, plugin = NEW)
-            commit()
+            git.commitAll()
             // More than one commit in the push.
             write("README.md", "new")
-            commit()
+            git.commitAll()
 
             gradle("publish", env = pushEvent(before)).build()
 
@@ -299,15 +306,16 @@ internal class VersionGroupsIgTest {
 
         @Test
         fun `fetch the commit before the push, if the checkout is shallow`() {
-            val before = head()
-            git("config", "uploadpack.allowAnySHA1InWant", "true")
+            val before = git.head()
+            git.config("uploadpack.allowAnySHA1InWant", "true")
             setVersions(lib = OLD, plugin = NEW)
-            commit()
+            git.commitAll()
             val origin = workDir.resolve("origin")
             check(projectDir.renameTo(origin))
             // Unlike `File.toURI()`, it gives `file:///`, which Git requires.
             val url = origin.toPath().toUri().toString()
-            run(workDir, "git", "clone", "--quiet", "--depth=1", url, "project")
+            projectDir.mkdir()
+            git.clone(url, listOf("--quiet", "--depth=1"))
 
             gradle("publish", env = pushEvent(before)).build()
 
@@ -324,7 +332,7 @@ internal class VersionGroupsIgTest {
         @Test
         fun `check a pull request against its base branch`() {
             write("lib/src/main/resources/code.txt", "new")
-            commit()
+            git.commitAll()
 
             val output = gradle("checkVersionIncrement", env = pullRequest).buildAndFail().output
 
@@ -333,7 +341,7 @@ internal class VersionGroupsIgTest {
 
         @Test
         fun `fail the check if the base branch is not fetched`() {
-            git("update-ref", "-d", "refs/remotes/origin/master")
+            git.execute("update-ref", "-d", "refs/remotes/origin/master")
 
             val output = gradle("checkVersionIncrement", env = pullRequest).buildAndFail().output
 
@@ -439,33 +447,6 @@ internal class VersionGroupsIgTest {
             .withProjectDir(projectDir)
             .withEnvironment(inherited + env)
             .withArguments(*tasks, "-Dmaven.repo.local=${mavenLocal.absolutePath}", "--stacktrace")
-    }
-
-    private fun head(): String = git("rev-parse", "HEAD").trim()
-
-    private fun commit() {
-        git("add", "--all")
-        commitStaged()
-    }
-
-    private fun commitStaged() {
-        git(
-            "-c", "user.name=Test", "-c", "user.email=test@example.com",
-            "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
-            "commit", "--quiet", "--message=Test"
-        )
-    }
-
-    private fun git(vararg args: String): String = run(projectDir, "git", *args)
-
-    private fun run(dir: File, vararg command: String): String {
-        val process = ProcessBuilder(*command)
-            .directory(dir)
-            .redirectErrorStream(true)
-            .start()
-        val output = process.inputStream.bufferedReader().readText()
-        check(process.waitFor() == 0) { "`${command.joinToString(" ")}` failed: $output" }
-        return output
     }
 }
 

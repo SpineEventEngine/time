@@ -27,10 +27,18 @@ import org.gradle.api.provider.ProviderFactory
  * val commit = Git(rootDir).execute("rev-parse", "HEAD").trim()
  * ```
  *
+ * The commands used in several places have their own methods.
+ *
  * @param workingDir The directory in which the commands are executed.
  * @param providers Must be given when executing commands at configuration time. See [Cli].
+ * @param beforeExecute Accepts the text of each command, such as `git fetch origin`, before
+ *   the command is executed.
  */
-class Git(workingDir: File, providers: ProviderFactory? = null) {
+class Git(
+    workingDir: File,
+    providers: ProviderFactory? = null,
+    private val beforeExecute: (String) -> Unit = {}
+) {
 
     private val cli = Cli(workingDir, providers)
 
@@ -50,7 +58,11 @@ class Git(workingDir: File, providers: ProviderFactory? = null) {
      * @return the standard output as Git wrote it, line breaks included.
      * @throws IllegalStateException if the execution fails.
      */
-    fun execute(args: List<String>): String = cli.execute(listOf(COMMAND) + args)
+    fun execute(args: List<String>): String {
+        val command = listOf(COMMAND) + args
+        beforeExecute(command.joinToString(" "))
+        return cli.execute(command)
+    }
 
     /**
      * Executes the Git command which is allowed to fail.
@@ -58,7 +70,58 @@ class Git(workingDir: File, providers: ProviderFactory? = null) {
      * @return the standard output as Git wrote it, or `null` if the execution fails.
      * @see Cli.executeOrNull
      */
-    fun executeOrNull(vararg args: String): String? = cli.executeOrNull(COMMAND, *args)
+    fun executeOrNull(vararg args: String): String? {
+        beforeExecute("$COMMAND ${args.joinToString(" ")}")
+        return cli.executeOrNull(COMMAND, *args)
+    }
+
+    /**
+     * Clones the repository into the working directory, which must be empty.
+     *
+     * @param url The URL of the repository, or the path to it.
+     * @param options The options of the `git clone` command.
+     * @throws IllegalStateException if the execution fails.
+     */
+    fun clone(url: String, options: List<String> = emptyList()) {
+        execute(listOf("clone") + options + listOf("--", url, "."))
+    }
+
+    /**
+     * Fetches from the `origin` remote.
+     *
+     * @param refspec What to fetch. If `null`, the branches configured for the remote are fetched.
+     * @throws IllegalStateException if the execution fails.
+     */
+    fun fetch(refspec: String? = null) {
+        execute(listOf("fetch", "origin") + listOfNotNull(refspec))
+    }
+
+    /**
+     * Sets the configuration option of this repository.
+     *
+     * @throws IllegalStateException if the execution fails.
+     */
+    fun config(name: String, value: String) {
+        execute("config", name, value)
+    }
+
+    /**
+     * Stages all the changes in the working tree, including new and deleted files.
+     *
+     * @throws IllegalStateException if the execution fails.
+     */
+    fun addAll() {
+        execute("add", "--all")
+    }
+
+    /**
+     * Commits the staged changes. If there are none, creates an empty commit.
+     *
+     * @throws IllegalStateException if the execution fails.
+     */
+    fun commit(message: String) {
+        execute("commit", "--allow-empty", "--message=$message")
+    }
 
     /**
      * Reads the file at the given [revision].

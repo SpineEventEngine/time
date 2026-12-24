@@ -54,10 +54,12 @@ class Repository private constructor(
     val location = LazyTempPath("repoTemp")
 
     /**
-     * Clones the repository with [the SSH url][sshUrl] into the [temporary folder][location].
+     * Executes Git commands in the [location], printing each of them.
      */
-    private fun clone() {
-        git("clone", sshUrl, ".")
+    private val git by lazy {
+        Git(location.toFile()) {
+            System.err.println("[Repo (${project.path})] Executing command: `$it`.")
+        }
     }
 
     /**
@@ -71,22 +73,7 @@ class Repository private constructor(
     private fun cloneSparsely(branch: String?) {
         val options = listOf("--depth", "1", "--filter=blob:none", "--sparse", "--single-branch")
         val branchOption = branch?.let { listOf("--branch", it) } ?: emptyList()
-        git(listOf("clone") + options + branchOption + listOf("--", sshUrl, "."))
-    }
-
-    /**
-     * Executes the Git command with the given arguments in the [location].
-     */
-    private fun git(vararg args: String): String = git(args.asList())
-
-    /**
-     * Executes the Git command with the arguments, assembled as a list, in the [location].
-     */
-    private fun git(args: List<String>): String {
-        val cmd = args.joinToString(" ")
-        val msg = "[Repo (${project.path})] Executing command: `git $cmd`."
-        System.err.println(msg)
-        return Git(location.toFile()).execute(args)
+        git.clone(sshUrl, options + branchOption)
     }
 
     /**
@@ -96,8 +83,8 @@ class Repository private constructor(
      * Use [checkoutOrCreate] to check out a branch that may not exist yet.
      */
     fun checkout(branch: String) {
-        git("checkout", branch)
-        git("pull")
+        git.execute("checkout", branch)
+        git.execute("pull")
 
         currentBranch = branch
     }
@@ -128,7 +115,7 @@ class Repository private constructor(
             // so fetch first to make the `origin/$branch` ref available;
             // otherwise `git checkout` cannot guess it and fails with a
             // pathspec error.
-            git("fetch", "origin")
+            git.fetch()
             checkout(branch)
         } else {
             createOrphanBranch(branch, initialFiles)
@@ -148,7 +135,7 @@ class Repository private constructor(
      * @param remote the name of the remote or its URL; `origin` by default.
      */
     private fun remoteHasBranch(name: String, remote: String = "origin"): Boolean {
-        val output = git("ls-remote", "--heads", remote, "refs/heads/$name")
+        val output = git.execute("ls-remote", "--heads", remote, "refs/heads/$name")
         return output.isNotBlank()
     }
 
@@ -169,7 +156,7 @@ class Repository private constructor(
      * supports it without a warning. The mode needs Git 2.35 or newer.
      */
     fun checkOutOnly(patterns: List<String>) {
-        git(listOf("sparse-checkout", "set", "--no-cone") + patterns)
+        git.execute(listOf("sparse-checkout", "set", "--no-cone") + patterns)
     }
 
     /**
@@ -187,7 +174,7 @@ class Repository private constructor(
         require(folder.isNotBlank()) { "The folder to list cannot be blank." }
         // Each entry is `<mode> <type> <object>\t<path>`, the entries are separated
         // by `NUL`, and the paths are not quoted.
-        return git("ls-tree", "-z", "HEAD", "${folder.trimEnd('/')}/")
+        return git.execute("ls-tree", "-z", "HEAD", "${folder.trimEnd('/')}/")
             .split('\u0000')
             .filter { it.isNotBlank() }
             .mapNotNull { entry ->
@@ -206,16 +193,12 @@ class Repository private constructor(
      * initial commit, which stays `--allow-empty` to support seeding no files.
      */
     private fun createOrphanBranch(branch: String, initialFiles: Map<String, String>) {
-        git("switch", "--orphan", branch)
+        git.execute("switch", "--orphan", branch)
         initialFiles.forEach { (path, content) ->
             location.toFile().resolve(path).writeText(content)
-            git("add", path)
+            git.execute("add", path)
         }
-        git(
-            "commit",
-            "--allow-empty",
-            "--message=Initialize the `$branch` branch."
-        )
+        git.commit("Initialize the `$branch` branch.")
         currentBranch = branch
         pushNewBranch(branch)
     }
@@ -230,7 +213,7 @@ class Repository private constructor(
      */
     private fun pushNewBranch(branch: String) {
         try {
-            git("push", "--set-upstream", "origin", branch)
+            git.execute("push", "--set-upstream", "origin", branch)
         } catch (e: IllegalStateException) {
             // `Cli.execute` surfaces every non-zero `git` exit as an
             // `IllegalStateException`, so this branch handles a rejected push.
@@ -253,10 +236,10 @@ class Repository private constructor(
      * accept a branch it does not fetch as the upstream of a local one.
      */
     private fun adoptRemoteBranch(branch: String) {
-        git("remote", "set-branches", "--add", "origin", branch)
-        git("fetch", "origin", "+refs/heads/$branch:refs/remotes/origin/$branch")
-        git("reset", "--hard", "origin/$branch")
-        git("branch", "--set-upstream-to=origin/$branch", branch)
+        git.execute("remote", "set-branches", "--add", "origin", branch)
+        git.fetch("+refs/heads/$branch:refs/remotes/origin/$branch")
+        git.execute("reset", "--hard", "origin/$branch")
+        git.execute("branch", "--set-upstream-to=origin/$branch", branch)
     }
 
     /**
@@ -267,8 +250,8 @@ class Repository private constructor(
      * committer fields of a commit.
      */
     fun configureUser(user: UserInfo) {
-        git("config", "user.name", user.name)
-        git("config", "user.email", user.email)
+        git.config("user.name", user.name)
+        git.config("user.email", user.email)
 
         this.user = user
     }
@@ -277,20 +260,8 @@ class Repository private constructor(
      * Stages all changes and commits with the provided message.
      */
     fun commitAllChanges(message: String) {
-        stageAllChanges()
-        commit(message)
-    }
-
-    private fun stageAllChanges() {
-        git("add", "--all")
-    }
-
-    private fun commit(message: String) {
-        git(
-            "commit",
-            "--allow-empty",
-            "--message=${message}"
-        )
+        git.addAll()
+        git.commit(message)
     }
 
     /**
@@ -300,8 +271,8 @@ class Repository private constructor(
      */
     fun push() {
         withRetries(description = "Pushing to $sshUrl, branch = '$currentBranch'") {
-            git("pull", "--rebase")
-            git("push")
+            git.execute("pull", "--rebase")
+            git.execute("push")
         }
     }
 
@@ -333,7 +304,7 @@ class Repository private constructor(
             require(sshUrl.isNotBlank()) { "SSH URL cannot be an empty string." }
 
             val repo = Repository(project, sshUrl, user, branch)
-            repo.clone()
+            repo.git.clone(sshUrl)
             repo.configureUser(user)
 
             if (branch != Branch.master) {

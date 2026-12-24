@@ -21,7 +21,6 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.file.shouldExist
 import io.kotest.matchers.file.shouldNotExist
 import io.kotest.matchers.shouldBe
-import io.spine.gradle.Cli
 import io.spine.gradle.github.pages.docsCheckoutPatterns
 import java.io.File
 import org.gradle.api.Project
@@ -59,28 +58,27 @@ internal class RepositorySpec {
     @BeforeEach
     fun createRemote() {
         remote = tempDir.resolve("remote.git")
-        git(tempDir, "init", "--bare", "--initial-branch=master", remote.path)
+        Git(tempDir).execute("init", "--bare", "--initial-branch=master", remote.path)
         // Allow partial clones, with the blobs fetched on demand, as GitHub does.
-        git(remote, "config", "uploadpack.allowFilter", "true")
-        git(remote, "config", "uploadpack.allowAnySHA1InWant", "true")
+        Git(remote).config("uploadpack.allowFilter", "true")
+        Git(remote).config("uploadpack.allowAnySHA1InWant", "true")
 
         seed = tempDir.resolve("seed")
-        git(tempDir, "clone", remote.path, seed.path)
-        git(seed, "config", "user.name", "Seed")
-        git(seed, "config", "user.email", "seed@example.com")
+        seed.mkdir()
+        Git(seed).clone(remote.path)
         seed.write("README.md", "The sources.")
-        seed.commit("Add the sources.")
-        git(seed, "push", "origin", "HEAD:refs/heads/master")
+        Git(seed).commitAll("Add the sources.")
+        Git(seed).execute("push", "origin", "HEAD:refs/heads/master")
 
-        git(seed, "switch", "--orphan", "gh-pages")
+        Git(seed).execute("switch", "--orphan", "gh-pages")
         seed.write("CNAME", "spine.io\n")
         seed.write("javadoc/m/index.html", "m, 1.1.0")
         seed.write("javadoc/m/v/1.0.0/index.html", "m, 1.0.0")
         seed.write("javadoc/m/v/1.1.0/index.html", "m, 1.1.0")
         seed.write("javadoc/m/v/notes.txt", "Not a version.")
         seed.write("javadoc/other/index.html", "other, 1.1.0")
-        seed.commit("Publish the documentation.")
-        git(seed, "push", "origin", "gh-pages")
+        Git(seed).commitAll("Publish the documentation.")
+        Git(seed).execute("push", "origin", "gh-pages")
 
         project = ProjectBuilder.builder()
             .withProjectDir(tempDir.resolve("project"))
@@ -162,18 +160,18 @@ internal class RepositorySpec {
             repo.commitAllChanges("Publish `m` 2.0.0.")
 
             seed.write("javadoc/other/index.html", "other, 2.0.0")
-            seed.commit("Publish `other` 2.0.0.")
-            git(seed, "push", "origin", "gh-pages")
+            Git(seed).commitAll("Publish `other` 2.0.0.")
+            Git(seed).execute("push", "origin", "gh-pages")
 
             repo.push()
         }
 
-        val log = git(remote, "log", "--format=%s", "gh-pages").lines()
+        val log = Git(remote).execute("log", "--format=%s", "gh-pages").lines()
         log shouldContain "Publish `m` 2.0.0."
         log shouldContain "Publish `other` 2.0.0."
-        git(remote, "show", "gh-pages:javadoc/m/v/2.0.0/index.html") shouldBe "m, 2.0.0"
-        git(remote, "show", "gh-pages:javadoc/other/index.html") shouldBe "other, 2.0.0"
-        git(remote, "show", "gh-pages:javadoc/m/v/1.0.0/index.html") shouldBe "m, 1.0.0"
+        Git(remote).show("gh-pages", "javadoc/m/v/2.0.0/index.html") shouldBe "m, 2.0.0"
+        Git(remote).show("gh-pages", "javadoc/other/index.html") shouldBe "other, 2.0.0"
+        Git(remote).show("gh-pages", "javadoc/m/v/1.0.0/index.html") shouldBe "m, 1.0.0"
     }
 
     @Test
@@ -181,8 +179,8 @@ internal class RepositorySpec {
         val cname = "spine.io\n"
 
         cloneSite(initialFiles = mapOf("CNAME" to cname)).use { repo ->
-            git(remote, "ls-tree", "--name-only", "site").trim() shouldBe "CNAME"
-            git(remote, "show", "site:CNAME") shouldBe cname
+            Git(remote).execute("ls-tree", "--name-only", "site").trim() shouldBe "CNAME"
+            Git(remote).show("site", "CNAME") shouldBe cname
 
             repo.checkOutOnly(docsCheckoutPatterns("javadoc/m", "1.0.0"))
             repo.location.toFile().write("javadoc/m/index.html", "m, 1.0.0")
@@ -190,7 +188,7 @@ internal class RepositorySpec {
             repo.push()
         }
 
-        git(remote, "show", "site:javadoc/m/index.html") shouldBe "m, 1.0.0"
+        Git(remote).show("site", "javadoc/m/index.html") shouldBe "m, 1.0.0"
     }
 
     @Test
@@ -199,8 +197,8 @@ internal class RepositorySpec {
 
         cloneSite(initialFiles = mapOf("CNAME" to "spine.io\n")).use { repo ->
             val root = repo.location.toFile()
-            git(root, "rev-parse", "HEAD").trim() shouldBe preparedCommit
-            git(root, "rev-parse", "--abbrev-ref", "site@{upstream}").trim() shouldBe
+            Git(root).head() shouldBe preparedCommit
+            Git(root).execute("rev-parse", "--abbrev-ref", "site@{upstream}").trim() shouldBe
                     "origin/site"
 
             raceHook.delete()
@@ -210,7 +208,7 @@ internal class RepositorySpec {
             repo.push()
         }
 
-        git(remote, "show", "site:javadoc/m/index.html") shouldBe "m, 1.0.0"
+        Git(remote).show("site", "javadoc/m/index.html") shouldBe "m, 1.0.0"
     }
 
     /**
@@ -229,8 +227,8 @@ internal class RepositorySpec {
             initialFiles = mapOf("CNAME" to "spine.io\n")
         ).use { repo ->
             val root = repo.location.toFile()
-            git(root, "rev-parse", "HEAD").trim() shouldBe preparedCommit
-            git(root, "rev-parse", "--abbrev-ref", "site@{upstream}").trim() shouldBe
+            Git(root).head() shouldBe preparedCommit
+            Git(root).execute("rev-parse", "--abbrev-ref", "site@{upstream}").trim() shouldBe
                     "origin/site"
         }
     }
@@ -245,10 +243,10 @@ internal class RepositorySpec {
      * @return the prepared commit.
      */
     private fun raceForSiteBranch(): String {
-        git(seed, "switch", "--orphan", "prepared")
+        Git(seed).execute("switch", "--orphan", "prepared")
         seed.write("CNAME", "spine.io\n")
-        seed.commit("Initialize the `site` branch.")
-        git(seed, "push", "origin", "prepared:refs/heads/prepared-site")
+        Git(seed).commitAll("Initialize the `site` branch.")
+        Git(seed).execute("push", "origin", "prepared:refs/heads/prepared-site")
         // Git keeps the objects a push brings in a quarantine until the hook accepts
         // them, and refuses to update a reference from there, so the hook leaves it.
         raceHook.apply {
@@ -263,7 +261,7 @@ internal class RepositorySpec {
             )
             setExecutable(true)
         }
-        return git(seed, "rev-parse", "HEAD").trim()
+        return Git(seed).head()
     }
 
     private val raceHook: File
@@ -277,7 +275,7 @@ internal class RepositorySpec {
      * with the letter of its change.
      */
     private fun changedPaths(root: File): List<String> =
-        git(root, "show", "--name-status", "--format=", "HEAD")
+        Git(root).execute("show", "--name-status", "--format=", "HEAD")
             .lines()
             .filter { it.isNotBlank() }
 
@@ -297,17 +295,9 @@ internal class RepositorySpec {
         )
 }
 
-private fun git(directory: File, vararg arguments: String): String =
-    Cli(directory).execute("git", *arguments)
-
 private fun File.write(path: String, content: String) {
     resolve(path).apply {
         parentFile.mkdirs()
         writeText(content)
     }
-}
-
-private fun File.commit(message: String) {
-    git(this, "add", "--all")
-    git(this, "commit", "--message=$message")
 }
