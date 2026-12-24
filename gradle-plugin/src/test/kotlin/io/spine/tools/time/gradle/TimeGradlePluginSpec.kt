@@ -86,6 +86,15 @@ internal class TimeGradlePluginSpec {
             val project = buildProject { }
             project.hasDependency(TimeLibrary.testLib, testImplementation).shouldBeFalse()
         }
+
+        @Test
+        fun `true, adds no dependency on 'time-testlib' if 'addLibraries' is 'false'`() {
+            val project = buildProject {
+                addLibraries.set(false)
+                useTestLib.set(true)
+            }
+            project.hasDependency(TimeLibrary.testLib, testImplementation).shouldBeFalse()
+        }
     }
 }
 

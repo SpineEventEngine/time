@@ -34,7 +34,7 @@ The sections below apply only when using Spine Time as a **standalone** library,
 ## Using the Time Gradle plugin
 
 The recommended way to add Spine Time to a standalone project is via the `io.spine.time` Gradle
-plugin. Apply it after a JVM language plugin (`java`, `java-library`, or `kotlin("jvm")`):
+plugin. Apply it along with a JVM language plugin (`java`, `java-library`, or `kotlin("jvm")`):
 
 ```kotlin
 plugins {
@@ -43,6 +43,24 @@ plugins {
 ```
 
 The plugin automatically adds `io.spine:spine-time` as an `implementation` dependency.
+By default, the version of the library is the one the plugin was built with.
+
+### Using another version
+
+To use another version of `spine-time`, or of an [optional module](#optional-modules), declare it
+in the `dependencies` block. The plugin then uses your version instead of its own:
+
+```kotlin
+dependencies {
+    implementation("io.spine:spine-time:$version")
+}
+```
+
+The version may also come from a BOM. In this case, declare the library without a version in
+`implementation` or `api` (`testImplementation` for `time-testlib`).
+
+A version passed to `resolutionStrategy.force(...)` is not a declaration. It does not change
+the version in the published POM.
 
 ### Optional modules
 
@@ -59,6 +77,22 @@ spine {
 ```
 
 All three flags default to `false`.
+
+### Opting out of the libraries
+
+If a module does not use Spine Time, for example when the plugin is applied to all the modules of
+a project, tell the plugin not to add the libraries:
+
+```kotlin
+spine {
+    time {
+        addLibraries.set(false)
+    }
+}
+```
+
+The plugin then adds neither `spine-time` nor the optional modules, even if their flags are `true`.
+The dependencies you declare yourself are not affected.
 
 ### Manual dependency
 
