@@ -1,0 +1,149 @@
+---
+slug: runtime-and-plugins-versions
+branch: claude/runtime-and-compiler-versions-a7a219
+owner: claude
+status: in-review
+started: 2026-12-24
+---
+
+# Two versions in `time`: `runtimeVersion` and `pluginsVersion`
+
+## Context
+
+Released POMs must not depend on snapshots (summit issue 11). `time` holds libraries and tools
+under one version, so releasing it early publishes tools built against snapshots of the Compiler.
+With two versions, a wave visits `time` twice: the runtime first, the tools after `compiler` and
+`validation-compiler`.
+
+| Version | Modules | Marker |
+|---|---|---|
+| `runtimeVersion` | `time`, `time-java`, `time-kotlin`, `testlib` | `io.spine:spine-time` |
+| `pluginsVersion` | `gradle-plugin`, `validation` (and unpublished `validation-tests`) | `io.spine.tools:time-gradle-plugin` |
+
+The name `pluginsVersion` avoids confusion with the version of the Spine Compiler.
+Both modules are plugins: one to Gradle, the other to the Validation Compiler.
+
+The build files confirm this split: no runtime module depends on a tool module.
+
+## The rule
+
+Each part is judged on its own:
+
+| Code of the part | Its version | Result |
+|---|---|---|
+| unchanged | unchanged | not published, not an error |
+| changed | advanced | published |
+| changed | unchanged | **the check fails** |
+| unchanged | advanced | published (a release, or new dependencies) |
+
+If both parts change, both versions must advance. If neither does, nothing is published.
+There is **no `versionToPublish`**, not even as an alias.
+
+*Code of a part* is `src/main` and `build.gradle.kts` of its modules. Tests, docs, and
+dependency versions in `buildSrc` do not count: those versions are shared by both parts, so the
+build cannot tell which one they concern. Whoever updates them decides which version to advance.
+
+## Answers
+
+### 1. Uses of `versionToPublish`
+
+| Place | Becomes |
+|---|---|
+| root `allprojects { version = … }` | the version of the module's part; the root project gets `runtimeVersion` |
+| `gradle-plugin` metadata: `lib`, `javaExtensions`, `kotlinExtensions`, `testLib` | runtime |
+| `gradle-plugin` metadata: `validation` | plugins |
+| `tests`: `Time.gradlePlugin(…)`, `version` | plugins |
+| `tests`: `Time.lib(…)`, `Time.javaExtensions(…)` | runtime |
+| `docs/dependencies/pom.xml` header | runtime, from the root project |
+| `buildSrc` main code | reads `project.version`, no change |
+
+### 2. Publishing only what advanced
+
+A version *advanced* if it differs from the one in `version.gradle.kts` of the base:
+
+- push to `master` on CI: the `before` commit of the push event, fetched with depth 1, as the
+  checkout is shallow. A re-run gets the same answer;
+- `Version Guard` on CI: `origin/<base>`, which the workflow fetches;
+- local build: merge base with `origin/master`.
+
+For a part that did not advance, all publishing tasks are disabled, to remote repositories and to
+Maven Local. The integration tests then take that part from the registry, as users do.
+If the base is unknown (e.g. the Ubuntu build of a PR), everything stays enabled as now, and
+`publicationState` still stops a push that would overwrite something.
+
+When nothing advanced, `Publish` must end green. The workflow does so if the state is `published`,
+so `PublicationState` reports it when all uploads are disabled.
+
+This needs `PublicationState` and the attestation to ignore disabled uploads. `config` PR 867
+(merged, not pulled into `time`) does that. I will copy its `buildSrc/.../publish` files and tests
+unchanged, without `./config/pull`, which also moves all dependency versions.
+
+### 3. Tools released after the runtime
+
+`project(":time")` stays. It has `runtimeVersion`, so the recorded metadata refers to the
+released runtime. (`time-gradle-plugin` has no project dependency; the POM of `time-validation`
+declares none.) The rule above ensures that the runtime sources equal the released ones, merge by
+merge. Two more checks run when the tools advance:
+
+- a `runtimeVersion` that did not advance must exist in the registry;
+- a release `pluginsVersion` requires a release `runtimeVersion`.
+
+### 4. Version checks
+
+| Check | Effect |
+|---|---|
+| `Version Guard` | Runs `checkVersionIncrement` by name. A root task of this name applies the rule to both parts |
+| `IncrementGuard` | Requires a bump in every PR, and finds the property by its *value*, which is ambiguous when both are `2.0.0-M2`. Removed from `time`; the root task replaces it |
+| `version-bumped`, local publish hook | Find no version property, print a note, and do not block. The root task guards local publishing instead |
+| `bump-version`, `api-discovery` | Do not know the new names until updated in `agents` |
+| `revalidate-versions.sh` | Does nothing without a known property. Two PRs with the same bump are caught by `Publish`, not before the merge, until `config` is updated |
+| `cascade` | Reads `versionToPublish` of `time`, so **it must be updated before the next wave** |
+
+### 5. Changes of `config` code, made here first
+
+Made in `buildSrc` of `time`, to be proposed to `config` once they work:
+
+1. `Time.kt`: `runtimeVersion`, `pluginsVersion`, and `version` = `runtimeVersion` (it overrides
+   `Dependency.version`). `validation` and `gradlePlugin` default to `pluginsVersion`. Both
+   values stay `2.0.0-SNAPSHOT.255`, as now. `cascade` then tracks two pins, as for `Validation`.
+2. `VersionGroups.kt`, new: the rule above, for any repository with several versions.
+   Repositories with one version keep using `IncrementGuard`.
+3. `PublicationState`: the "nothing to publish" case.
+
+**Do not run `./config/pull` in `time` until `config` has these changes.** It would overwrite
+items 1 and 3; `VersionGroups.kt` itself would survive. `cascade` pulls in each wave, so `config`
+must be updated before the next one.
+
+Outside `buildSrc`, so left for later: `revalidate-versions.sh` in `config` (judge each version
+on its own), and in `agents`: `version-bumped`, `bump-version`, `api-discovery`, and the version
+policy, which now asks for a bump in every PR.
+
+## Implementation
+
+1. `.agents/tasks/runtime-and-plugins-versions.md`: this plan, as `AGENTS.md` requires.
+2. `version.gradle.kts`: the two properties. Both become `2.0.0-M2-SNAPSHOT.002`, since `.001` is
+   published and the build files of both parts change here.
+3. `buildSrc`: the publishing files of `config` PR 867, then the three changes from section 5, with
+   tests. `VersionGroups.kt` detects what advanced, disables the publishing tasks, and adds the
+   root `checkVersionIncrement` task, on which publishing to Maven Local depends. It reuses
+   `VersionGradleFile`, `IncrementGuard.isIncrement`, and `MavenMetadata`.
+4. `build.gradle.kts`, `time/`, `gradle-plugin/`, `tests/build.gradle.kts`: per the table in 1.
+5. Dependency reports, regenerated by the build.
+
+`README.md` needs no change.
+
+## Verification
+
+- `./gradlew build dokkaGenerate`, and the `buildSrc` tests.
+- Two different throwaway versions with `publishToMavenLocal`, redirected by
+  `-Dmaven.repo.local` to the scratchpad, so `~/.m2` gets none of them. Check the version of every
+  module, both POMs, and the metadata in the plugin JAR.
+- In a throwaway clone in the scratchpad, each row of the rule for each part; both versions equal
+  with only the tools advancing; nothing advancing; a simulated push event.
+- `build` itself publishes `2.0.0-M2-SNAPSHOT.002` to `~/.m2` for the integration tests, as every
+  build here does. I will remove that version afterwards.
+- Show the diff. No commit, push, or PR without your word.
+
+## Log
+- 2026-12-24 — plan approved, executing
+- 2026-12-24 — implemented and verified; awaiting review of the diff
