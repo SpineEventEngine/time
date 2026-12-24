@@ -40,7 +40,7 @@ object Time : Dependency() {
      *
      * It may differ from [runtimeVersion].
      */
-    const val pluginsVersion = "2.0.0-SNAPSHOT.255"
+    const val toolsVersion = "2.0.0-SNAPSHOT.255"
 
     /**
      * The same as [runtimeVersion], because all the [modules] are run-time libraries.
@@ -63,10 +63,10 @@ object Time : Dependency() {
     val testLib get() = testLib(runtimeVersion)
 
     fun validation(version: String): String = "${Spine.toolsGroup}:time-validation:$version"
-    val validation get() = validation(pluginsVersion)
+    val validation get() = validation(toolsVersion)
 
     fun gradlePlugin(version: String): String = "${Spine.toolsGroup}:time-gradle-plugin:$version"
-    val gradlePlugin get() = gradlePlugin(pluginsVersion)
+    val gradlePlugin get() = gradlePlugin(toolsVersion)
 
     override val modules: List<String>
         get() = listOf(

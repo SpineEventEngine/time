@@ -1,12 +1,12 @@
 ---
-slug: runtime-and-plugins-versions
+slug: runtime-and-tools-versions
 branch: claude/runtime-and-compiler-versions-a7a219
 owner: claude
 status: in-review
 started: 2026-12-24
 ---
 
-# Two versions in `time`: `runtimeVersion` and `pluginsVersion`
+# Two versions in `time`: `runtimeVersion` and `toolsVersion`
 
 ## Context
 
@@ -18,10 +18,10 @@ With two versions, a wave visits `time` twice: the runtime first, the tools afte
 | Version | Modules | Marker |
 |---|---|---|
 | `runtimeVersion` | `time`, `time-java`, `time-kotlin`, `testlib` | `io.spine:spine-time` |
-| `pluginsVersion` | `gradle-plugin`, `validation` | `io.spine.tools:time-gradle-plugin` |
+| `toolsVersion` | `gradle-plugin`, `validation` | `io.spine.tools:time-gradle-plugin` |
 
-The name `pluginsVersion` avoids confusion with the version of the Spine Compiler.
-Both modules are plugins: one to Gradle, the other to the Validation Compiler.
+The name `toolsVersion` avoids confusion with the version of the Spine Compiler.
+It covers build-time tools of any kind, not only plugins.
 
 The build files confirm this split: no runtime module depends on a tool module.
 
@@ -55,8 +55,8 @@ build cannot tell which one they concern. Whoever updates them decides which ver
 |---|---|
 | root `allprojects { version = … }` | the version of the module's part; the root project gets `runtimeVersion` |
 | `gradle-plugin` metadata: `lib`, `javaExtensions`, `kotlinExtensions`, `testLib` | runtime |
-| `gradle-plugin` metadata: `validation` | plugins |
-| `tests`: `Time.gradlePlugin(…)`, `version` | plugins |
+| `gradle-plugin` metadata: `validation` | tools |
+| `tests`: `Time.gradlePlugin(…)`, `version` | tools |
 | `tests`: `Time.lib(…)`, `Time.javaExtensions(…)` | runtime |
 | `docs/dependencies/pom.xml` header | runtime, from the root project |
 | `buildSrc` main code | reads `project.version`, no change |
@@ -90,7 +90,7 @@ declares none.) The rule above ensures that the runtime sources equal the releas
 merge. Two more checks run when the tools advance:
 
 - a `runtimeVersion` that did not advance must exist in the registry;
-- a release `pluginsVersion` requires a release `runtimeVersion`.
+- a release `toolsVersion` requires a release `runtimeVersion`.
 
 On a push, `publicationState` depends on the check, so `Publish` fails if:
 
@@ -112,8 +112,8 @@ On a push, `publicationState` depends on the check, so `Publish` fails if:
 
 Made in `buildSrc` of `time`, to be proposed to `config` once they work:
 
-1. `Time.kt`: `runtimeVersion`, `pluginsVersion`, and `version` = `runtimeVersion` (it overrides
-   `Dependency.version`). `validation` and `gradlePlugin` default to `pluginsVersion`. Both
+1. `Time.kt`: `runtimeVersion`, `toolsVersion`, and `version` = `runtimeVersion` (it overrides
+   `Dependency.version`). `validation` and `gradlePlugin` default to `toolsVersion`. Both
    values stay `2.0.0-SNAPSHOT.255`, as now. `cascade` then tracks two pins, as for `Validation`.
 2. `VersionGroup.kt`, `VersionBase.kt`, and `CheckVersionGroups.kt`, new: the rule above, for
    any repository with several versions. Repositories with one version keep using `IncrementGuard`.
@@ -133,7 +133,7 @@ policy, which now asks for a bump in every PR.
 
 ## Implementation
 
-1. `.agents/tasks/runtime-and-plugins-versions.md`: this plan, as `AGENTS.md` requires.
+1. `.agents/tasks/runtime-and-tools-versions.md`: this plan, as `AGENTS.md` requires.
 2. `version.gradle.kts`: the two properties. Both become `2.0.0-M2-SNAPSHOT.002`, since `.001` is
    published and the build files of both parts change here.
 3. `buildSrc`: the publishing files of `config` PR 867, then the changes from section 5, with

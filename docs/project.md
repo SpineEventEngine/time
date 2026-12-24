@@ -31,7 +31,7 @@ Role in the org: a **library** with a companion **Gradle plugin**.
   `(when)` field option), and `testlib`. Cross-module integration tests live in
   the standalone `tests` build. Versions `2.*` build with Java 17.
 - `version.gradle.kts` declares two versions: `runtimeVersion` for the libraries
-  (`time`, `time-java`, `time-kotlin`, `testlib`), and `pluginsVersion` for the
+  (`time`, `time-java`, `time-kotlin`, `testlib`), and `toolsVersion` for the
   build-time tools (`gradle-plugin`, `validation`). Increment the version of
   each part whose code changes. A part with unchanged code may get a new version too,
   e.g., for a release or new dependencies. A merge publishes only the parts with

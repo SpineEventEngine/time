@@ -50,7 +50,7 @@ data class VersionGroup(
  * ```kotlin
  * versionGroups(
  *     VersionGroup("runtimeVersion", modules = setOf("lib")),
- *     VersionGroup("pluginsVersion", modules = setOf("gradle-plugin"), uses = "runtimeVersion"),
+ *     VersionGroup("toolsVersion", modules = setOf("gradle-plugin"), uses = "runtimeVersion"),
  *     unpublished = setOf("docs", "tests")
  * )
  * ```

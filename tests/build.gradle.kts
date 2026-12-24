@@ -40,10 +40,10 @@ buildscript {
 
     apply(from = "${rootDir}/../version.gradle.kts")
     val runtimeVersion = extra["runtimeVersion"].toString()
-    val pluginsVersion = extra["pluginsVersion"].toString()
+    val toolsVersion = extra["toolsVersion"].toString()
     dependencies {
         classpath(io.spine.dependency.local.Validation.gradlePluginLib)
-        classpath(io.spine.dependency.local.Time.gradlePlugin(pluginsVersion))
+        classpath(io.spine.dependency.local.Time.gradlePlugin(toolsVersion))
     }
 
     configurations {
@@ -131,7 +131,7 @@ apply(plugin ="io.spine.time")
 apply(from = "${rootDir}/../version.gradle.kts")
 
 group = "io.spine.tools"
-version = extra["pluginsVersion"]!!
+version = extra["toolsVersion"]!!
 
 val runtimeVersion = extra["runtimeVersion"].toString()
 

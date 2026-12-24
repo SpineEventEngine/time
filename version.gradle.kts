@@ -26,4 +26,4 @@ extra.set("runtimeVersion", "2.0.0-M2-SNAPSHOT.002")
  * Increment it when the code of these modules changes. A release version requires
  * `runtimeVersion` to be a release version too.
  */
-extra.set("pluginsVersion", "2.0.0-M2-SNAPSHOT.002")
+extra.set("toolsVersion", "2.0.0-M2-SNAPSHOT.002")

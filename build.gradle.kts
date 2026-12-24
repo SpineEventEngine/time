@@ -243,7 +243,7 @@ versionGroups(
         modules = setOf("time", "time-java", "time-kotlin", "testlib")
     ),
     VersionGroup(
-        "pluginsVersion",
+        "toolsVersion",
         modules = setOf("gradle-plugin", "validation"),
         uses = "runtimeVersion"
     ),

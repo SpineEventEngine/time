@@ -25,35 +25,35 @@ import org.junit.jupiter.api.Test
 internal class GroupRulesSpec {
 
     private val changed = mutableSetOf<String>()
-    private val published = mutableSetOf("runtime:$OLD", "plugins:$OLD")
+    private val published = mutableSetOf("runtime:$OLD", "tools:$OLD")
 
     @Nested
     inner class accept {
 
         @Test
         fun `unchanged groups of the same versions`() {
-            check(runtime(OLD), plugins(OLD)).shouldBeEmpty()
+            check(runtime(OLD), tools(OLD)).shouldBeEmpty()
         }
 
         @Test
         fun `a changed group with a new version, next to an unchanged one`() {
             changed.add("runtime")
-            check(runtime(NEW), plugins(OLD)).shouldBeEmpty()
+            check(runtime(NEW), tools(OLD)).shouldBeEmpty()
 
             changed.clear()
-            changed.add("plugins")
-            check(runtime(OLD), plugins(NEW)).shouldBeEmpty()
+            changed.add("tools")
+            check(runtime(OLD), tools(NEW)).shouldBeEmpty()
         }
 
         @Test
         fun `a new version of an unchanged group`() {
-            check(runtime(OLD), plugins(NEW)).shouldBeEmpty()
+            check(runtime(OLD), tools(NEW)).shouldBeEmpty()
         }
 
         @Test
         fun `a release of the group catching up with the released group it uses`() {
             published.add("runtime:$RELEASE")
-            check(runtime(RELEASE, base = RELEASE), plugins(RELEASE)).shouldBeEmpty()
+            check(runtime(RELEASE, base = RELEASE), tools(RELEASE)).shouldBeEmpty()
         }
     }
 
@@ -63,17 +63,17 @@ internal class GroupRulesSpec {
         @Test
         fun `a changed group of the same version`() {
             changed.add("runtime")
-            changed.add("plugins")
+            changed.add("tools")
 
-            val violations = check(runtime(NEW), plugins(OLD))
+            val violations = check(runtime(NEW), tools(OLD))
 
             violations shouldHaveSize 1
-            violations.first() shouldContain "`pluginsVersion` must be incremented from `$OLD`"
+            violations.first() shouldContain "`toolsVersion` must be incremented from `$OLD`"
         }
 
         @Test
         fun `a version lower than the base one`() {
-            val violations = check(runtime(OLD), plugins("2.0.0-M2-SNAPSHOT.000"))
+            val violations = check(runtime(OLD), tools("2.0.0-M2-SNAPSHOT.000"))
 
             violations shouldHaveSize 1
             violations.first() shouldContain "must be greater than `$OLD`"
@@ -81,9 +81,9 @@ internal class GroupRulesSpec {
 
         @Test
         fun `a new version which is published already`() {
-            published.add("plugins:$NEW")
+            published.add("tools:$NEW")
 
-            val violations = check(runtime(OLD), plugins(NEW))
+            val violations = check(runtime(OLD), tools(NEW))
 
             violations shouldHaveSize 1
             violations.first() shouldContain "published already"
@@ -93,7 +93,7 @@ internal class GroupRulesSpec {
         fun `a new version of a group using an unpublished one`() {
             published.remove("runtime:$OLD")
 
-            val violations = check(runtime(OLD), plugins(NEW))
+            val violations = check(runtime(OLD), tools(NEW))
 
             violations shouldHaveSize 1
             violations.first() shouldContain "`$OLD` of `runtime`, which is not published"
@@ -101,7 +101,7 @@ internal class GroupRulesSpec {
 
         @Test
         fun `a release version of a group using a snapshot`() {
-            val violations = check(runtime(OLD), plugins(RELEASE))
+            val violations = check(runtime(OLD), tools(RELEASE))
 
             violations shouldHaveSize 1
             violations.first() shouldContain "use the snapshot `$OLD` set by `runtimeVersion`"
@@ -113,15 +113,15 @@ internal class GroupRulesSpec {
 
         @Test
         fun `accept a new version which is published already, as a run may be repeated`() {
-            published.add("plugins:$NEW")
-            publish(runtime(OLD), plugins(NEW)).shouldBeEmpty()
+            published.add("tools:$NEW")
+            publish(runtime(OLD), tools(NEW)).shouldBeEmpty()
         }
 
         @Test
         fun `reject a changed group of the same version`() {
             changed.add("runtime")
 
-            val violations = publish(runtime(OLD), plugins(NEW))
+            val violations = publish(runtime(OLD), tools(NEW))
 
             violations shouldHaveSize 1
             violations.first() shouldContain "`runtimeVersion` must be incremented from `$OLD`"
@@ -132,7 +132,7 @@ internal class GroupRulesSpec {
             published.remove("runtime:$OLD")
 
             listOf(OLD, NEW).forEach { version ->
-                val violations = publish(runtime(OLD), plugins(version))
+                val violations = publish(runtime(OLD), tools(version))
 
                 violations shouldHaveSize 1
                 violations.first() shouldContain "`$OLD` of `runtime` is not published"
@@ -164,11 +164,11 @@ private fun runtime(version: String, base: String = OLD) = GroupState(
     artifacts = listOf("runtime")
 )
 
-private fun plugins(version: String) = GroupState(
-    property = "pluginsVersion",
+private fun tools(version: String) = GroupState(
+    property = "toolsVersion",
     version = version,
     baseVersion = OLD,
-    sources = listOf("plugins"),
+    sources = listOf("tools"),
     uses = "runtimeVersion",
-    artifacts = listOf("plugins")
+    artifacts = listOf("tools")
 )

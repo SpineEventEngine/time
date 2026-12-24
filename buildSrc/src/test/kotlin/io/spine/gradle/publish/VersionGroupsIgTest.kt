@@ -95,7 +95,7 @@ internal class VersionGroupsIgTest {
             write("plugin/src/main/resources/added.txt", "new")
             setVersions(lib = NEW, plugin = OLD)
 
-            val message = "`pluginsVersion` must be incremented"
+            val message = "`toolsVersion` must be incremented"
             gradle("publishToMavenLocal").buildAndFail().output shouldContain message
             commit()
             gradle("publishToMavenLocal").buildAndFail().output shouldContain message
@@ -390,7 +390,7 @@ internal class VersionGroupsIgTest {
 
             versionGroups(
                 VersionGroup("runtimeVersion", modules = setOf("lib")),
-                VersionGroup("pluginsVersion", modules = setOf("plugin"), uses = "runtimeVersion"),
+                VersionGroup("toolsVersion", modules = setOf("plugin"), uses = "runtimeVersion"),
                 unpublished = setOf("docs")
             )
 
@@ -413,7 +413,7 @@ internal class VersionGroupsIgTest {
 
     private fun setVersions(lib: String, plugin: String) = write("version.gradle.kts", """
         extra.set("runtimeVersion", "$lib")
-        extra.set("pluginsVersion", "$plugin")
+        extra.set("toolsVersion", "$plugin")
         """)
 
     private fun write(path: String, content: String) {
