@@ -30,6 +30,13 @@ Role in the org: a **library** with a companion **Gradle plugin**.
   `io.spine.time` plugin), `validation` and `validation-tests` (support for the
   `(when)` field option), and `testlib`. Cross-module integration tests live in
   the standalone `tests` build. Versions `2.*` build with Java 17.
+- `version.gradle.kts` declares two versions: `runtimeVersion` for the libraries
+  (`time`, `time-java`, `time-kotlin`, `testlib`), and `toolsVersion` for the
+  build-time tools (`gradle-plugin`, `validation`). Increment the version of
+  each part whose code changes. A part with unchanged code may get a new version too,
+  e.g., for a release or new dependencies. A merge publishes only the parts with
+  new versions. Mention each new module in `versionGroups` in `build.gradle.kts`:
+  either in one of the groups, or in `unpublished`. Otherwise, the build fails.
 
 Read [`.agents/guidelines/jvm-project.md`](../.agents/guidelines/jvm-project.md)
 for build stack, coding style, tests, and versioning.

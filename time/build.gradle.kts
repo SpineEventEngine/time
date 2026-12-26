@@ -17,15 +17,12 @@ import io.spine.dependency.lib.Protobuf
 import io.spine.dependency.local.Base
 import io.spine.dependency.local.TestLib
 import io.spine.dependency.local.Validation
-import io.spine.gradle.publish.IncrementGuard
 
 plugins {
     protobuf
     module
     id(coreJvmCompiler.pluginId)
 }
-
-apply<IncrementGuard>()
 
 // This module provides data types only, so it is neither a client nor a server.
 // Discard the default `SERVER` kind, so that the plugin adds no CoreJvm library.

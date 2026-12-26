@@ -29,16 +29,17 @@ group = "io.spine.tools"
 
 val moduleArtifactId = "time-gradle-plugin"
 
-val versionToPublish = extra["versionToPublish"] as String
+val runtimeVersion = extra["runtimeVersion"] as String
+val toolsVersion = extra["toolsVersion"] as String
 
 artifactMeta {
     artifactId.set(moduleArtifactId)
     addDependencies(
-        Time.lib(versionToPublish),
-        Time.javaExtensions(versionToPublish),
-        Time.kotlinExtensions(versionToPublish),
-        Time.testLib(versionToPublish),
-        Time.validation(versionToPublish),
+        Time.lib(runtimeVersion),
+        Time.javaExtensions(runtimeVersion),
+        Time.kotlinExtensions(runtimeVersion),
+        Time.testLib(runtimeVersion),
+        Time.validation(toolsVersion),
     )
     excludeConfigurations {
         containing(*buildToolConfigurations)

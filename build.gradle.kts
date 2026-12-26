@@ -34,7 +34,9 @@ import io.spine.dependency.local.Validation
 import io.spine.gradle.RunBuild
 import io.spine.gradle.publish.PublishingRepos
 import io.spine.gradle.publish.SpinePublishing
+import io.spine.gradle.publish.VersionGroup
 import io.spine.gradle.publish.spinePublishing
+import io.spine.gradle.publish.versionGroups
 import io.spine.gradle.repo.standardToSpineSdk
 import io.spine.gradle.report.coverage.JacocoConfig
 import io.spine.gradle.report.license.LicenseReporter
@@ -173,7 +175,6 @@ allprojects {
     apply(from = "$rootDir/version.gradle.kts")
 
     group = "io.spine"
-    version = extra["versionToPublish"]!!
 
     repositories.standardToSpineSdk()
 
@@ -235,6 +236,19 @@ allprojects {
         }
     }
 }
+
+versionGroups(
+    VersionGroup(
+        "runtimeVersion",
+        modules = setOf("time", "time-java", "time-kotlin", "testlib")
+    ),
+    VersionGroup(
+        "toolsVersion",
+        modules = setOf("gradle-plugin", "validation"),
+        uses = "runtimeVersion"
+    ),
+    unpublished = setOf("validation-tests")
+)
 
 gradle.projectsEvaluated {
     JacocoConfig.applyTo(project)

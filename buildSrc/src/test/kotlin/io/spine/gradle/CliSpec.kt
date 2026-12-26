@@ -18,6 +18,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import java.io.File
+import org.gradle.testfixtures.ProjectBuilder
 import org.junit.jupiter.api.DisplayName
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -26,25 +27,54 @@ import org.junit.jupiter.api.io.TempDir
 internal class CliSpec {
 
     @TempDir
-    lateinit var workingFolder: File
+    lateinit var workingDir: File
 
     @Test
     fun `return the output as the command wrote it, line breaks included`() {
         // `printf` turns the `\n` sequences of its format into line breaks.
-        Cli(workingFolder).execute("printf", "one\\ntwo\\n") shouldBe "one\ntwo\n"
+        Cli(workingDir).execute("printf", "one\\ntwo\\n") shouldBe "one\ntwo\n"
     }
 
     @Test
     fun `run a command assembled as a list`() {
-        Cli(workingFolder).execute(listOf("printf", "%s", "one")) shouldBe "one"
+        Cli(workingDir).execute(listOf("printf", "%s", "one")) shouldBe "one"
     }
 
     @Test
     fun `fail with the exit code and the error output of a failed command`() {
         val error = shouldThrow<IllegalStateException> {
-            Cli(workingFolder).execute("sh", "-c", "echo 'went wrong' >&2; exit 3")
+            Cli(workingDir).execute("sh", "-c", "echo 'went wrong' >&2; exit 3")
         }
 
+        error.message shouldContain "exit code 3"
+        error.message shouldContain "went wrong"
+    }
+
+    @Test
+    fun `return 'null' for a failed command which is allowed to fail`() {
+        Cli(workingDir).executeOrNull("sh", "-c", "exit 3") shouldBe null
+        Cli(workingDir).executeOrNull("printf", "one") shouldBe "one"
+    }
+
+    @Test
+    fun `treat a missing program as a failed command`() {
+        listOf(Cli(workingDir), viaProviders()).forEach { cli ->
+            shouldThrow<IllegalStateException> { cli.execute("no-such-program") }
+                .message shouldContain "`no-such-program`"
+            cli.executeOrNull("no-such-program") shouldBe null
+        }
+    }
+
+    private fun viaProviders() = Cli(workingDir, ProjectBuilder.builder().build().providers)
+
+    @Test
+    fun `execute commands via Gradle providers`() {
+        val cli = viaProviders()
+
+        cli.execute("printf", "one\\ntwo\\n") shouldBe "one\ntwo\n"
+        val error = shouldThrow<IllegalStateException> {
+            cli.execute("sh", "-c", "echo 'went wrong' >&2; exit 3")
+        }
         error.message shouldContain "exit code 3"
         error.message shouldContain "went wrong"
     }

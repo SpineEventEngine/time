@@ -17,22 +17,30 @@
 package io.spine.gradle
 
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.StringWriter
 import java.lang.ProcessBuilder.Redirect.PIPE
+import org.gradle.api.GradleException
+import org.gradle.api.logging.Logger
+import org.gradle.api.logging.Logging
+import org.gradle.api.provider.ProviderFactory
 
 /**
  * Executes a process from Gradle code.
  *
- * Uses the passed [workingFolder] as the directory in which the commands are executed.
+ * @param workingDir The directory in which the commands are executed.
+ * @param providers If given, the commands are executed via [ProviderFactory.exec]. Pass it when
+ *   executing commands at configuration time, because Gradle does not support starting processes
+ *   directly at that time if the configuration cache is on.
  */
-class Cli(private val workingFolder: File) {
+class Cli(private val workingDir: File, private val providers: ProviderFactory? = null) {
 
     /**
      * Executes the given terminal command and retrieves the command output.
      *
      * Runs the given command, the program followed by its arguments, in
-     * the [workingFolder].
+     * the [workingDir].
      *
      * If the execution is successful, returns the command output.
      * Throws an [IllegalStateException] otherwise.
@@ -55,14 +63,70 @@ class Cli(private val workingFolder: File) {
      * @throws IllegalStateException if the execution fails.
      */
     fun execute(command: List<String>): String {
+        val result = if (providers != null) {
+            executeVia(providers, command)
+        } else {
+            executeDirectly(command)
+        }
+        if (result.exitCode == 0) {
+            return result.output
+        }
+        val commandLine = command.joinToString(" ")
+        val nl = System.lineSeparator()
+        val errorMsg = "Command `$commandLine` finished with exit code ${result.exitCode}:" +
+                "$nl${result.error.trimEnd()}" +
+                "$nl${result.output.trimEnd()}."
+        throw IllegalStateException(errorMsg)
+    }
+
+    /**
+     * Executes the given terminal command, which is allowed to fail.
+     *
+     * The failure is logged at the `info` level.
+     *
+     * @param command the command to execute, the program followed by its arguments.
+     * @return the standard output as the command wrote it, or `null` if the execution fails.
+     */
+    fun executeOrNull(vararg command: String): String? =
+        try {
+            execute(*command)
+        } catch (e: IllegalStateException) {
+            logger.info(e.message)
+            null
+        }
+
+    private fun executeVia(providers: ProviderFactory, command: List<String>): Result {
+        val execution = providers.exec {
+            workingDir = this@Cli.workingDir
+            commandLine(command)
+            isIgnoreExitValue = true
+        }
+        return try {
+            Result(
+                exitCode = execution.result.get().exitValue,
+                // `asText` would use the default charset of the JVM.
+                output = execution.standardOutput.asBytes.get().toString(Charsets.UTF_8),
+                error = execution.standardError.asBytes.get().toString(Charsets.UTF_8)
+            )
+        } catch (e: GradleException) {
+            throw cannotStart(command, e)
+        }
+    }
+
+    private fun executeDirectly(command: List<String>): Result {
         val outWriter = StringWriter()
         val errWriter = StringWriter()
 
-        val process = ProcessBuilder(command).apply {
-            directory(workingFolder)
+        val builder = ProcessBuilder(command).apply {
+            directory(workingDir)
             redirectOutput(PIPE)
             redirectError(PIPE)
-        }.start()
+        }
+        val process = try {
+            builder.start()
+        } catch (e: IOException) {
+            throw cannotStart(command, e)
+        }
 
         val outReader = process.inputStream!!.pourTo(outWriter)
         val errReader = process.errorStream!!.pourTo(errWriter)
@@ -73,16 +137,19 @@ class Cli(private val workingFolder: File) {
         outReader.join()
         errReader.join()
 
-        if (exitCode == 0) {
-            return outWriter.toString()
-        } else {
-            val commandLine = command.joinToString(" ")
-            val nl = System.lineSeparator()
-            val errorMsg = "Command `$commandLine` finished with exit code $exitCode:" +
-                    "$nl${errWriter.toString().trimEnd()}" +
-                    "$nl${outWriter.toString().trimEnd()}."
-            throw IllegalStateException(errorMsg)
-        }
+        return Result(exitCode, output = outWriter.toString(), error = errWriter.toString())
+    }
+
+    private fun cannotStart(command: List<String>, cause: Exception) =
+        IllegalStateException("Unable to start the command `${command.joinToString(" ")}`.", cause)
+
+    /**
+     * The outcome of a command.
+     */
+    private class Result(val exitCode: Int, val output: String, val error: String)
+
+    private companion object {
+        val logger: Logger = Logging.getLogger(Cli::class.java)
     }
 }
 
