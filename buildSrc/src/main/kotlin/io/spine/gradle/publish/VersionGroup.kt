@@ -66,8 +66,12 @@ data class VersionGroup(
  * ### What is published
  *
  * A group is published only if its version differs from the one in `version.gradle.kts` of
- * the [base commit][VersionBase]. Otherwise, all the publishing tasks of its modules are disabled,
- * including those for Maven Local, because the version is expected to be published already.
+ * the [base commit][VersionBase]. Otherwise, the publishing tasks of its modules are disabled,
+ * because the version is expected to be published already.
+ *
+ * A local build still publishes all the groups to Maven Local, so that the current code can be
+ * debugged in other projects without a new version. The check below ensures that the code of
+ * a group with the same version has not changed.
  *
  * If the base commit is not known, e.g., in a shallow checkout of a pull request, all the groups
  * are published. In the `Publish` workflow, [PublicationState] still rejects a version published
@@ -128,7 +132,7 @@ fun Project.versionGroups(vararg groups: VersionGroup, unpublished: Set<String> 
         group.modules.map { project(it) }.forEach { module ->
             module.version = state.version
             // The CI builds publishing to Maven Local must not fail on versions published already.
-            if (!Build.ci) {
+            if (isLocalBuild) {
                 module.tasks.withType<PublishToMavenLocal>().configureEach { dependsOn(check) }
             }
             if (!state.advanced) {
@@ -218,14 +222,21 @@ private val Project.onPush: Boolean
     get() = providers.environmentVariable("GITHUB_EVENT_NAME").orNull == "push"
 
 /**
- * Logs that the [group] is not published, if the build was asked to publish it, or to look up
- * the [state of the publications][PublicationState].
+ * Tells whether this build runs on a computer of a developer rather than on CI.
+ */
+private val Project.isLocalBuild: Boolean
+    get() = !Build.ci && !providers.environmentVariable("GITHUB_EVENT_NAME").isPresent
+
+/**
+ * Logs that the [group] is not published, if the build was asked to run a disabled publishing
+ * task of the group, or to look up the [state of the publications][PublicationState].
  */
 private fun Project.reportNotPublishing(group: VersionGroup, state: GroupState) {
     val paths = group.modules.map { project(it).path }.toSet()
     gradle.taskGraph.whenReady {
         val asked = allTasks.any {
-            it is PublicationState || (it is AbstractPublishToMaven && it.project.path in paths)
+            it is PublicationState ||
+                    (it is AbstractPublishToMaven && !it.enabled && it.project.path in paths)
         }
         if (asked) {
             logger.lifecycle(
@@ -261,7 +272,7 @@ private fun Project.registerCheck(
     baseRequired.set(System.getenv("VERSION_GUARD") == "true")
     publishing.set(onPush)
     // The CI builds always query the repositories.
-    if (!Build.ci && !providers.environmentVariable("GITHUB_EVENT_NAME").isPresent) {
+    if (isLocalBuild) {
         verifiedVersions.set(layout.projectDirectory.file(VERIFIED_VERSIONS))
     }
     this.states.set(provider {
@@ -276,13 +287,17 @@ private fun Project.registerCheck(
 }
 
 /**
- * Disables the tasks that publish the artifacts and the API documentation of this module.
+ * Disables the tasks that publish the artifacts and the API documentation of this module,
+ * except for publishing to Maven Local in a [local build][isLocalBuild].
  *
  * It must be `enabled = false` rather than `onlyIf`. See "Publishing a module to Maven Local only"
  * in [SpinePublishing].
  */
 private fun Project.disablePublishing() {
-    tasks.withType<AbstractPublishToMaven>().configureEach { enabled = false }
+    val keepMavenLocal = isLocalBuild
+    tasks.withType<AbstractPublishToMaven>()
+        .matching { !(keepMavenLocal && it is PublishToMavenLocal) }
+        .configureEach { enabled = false }
     tasks.named { it == PluginPortal.uploadTaskName || it == publishApiDocs }
         .configureEach { enabled = false }
 }

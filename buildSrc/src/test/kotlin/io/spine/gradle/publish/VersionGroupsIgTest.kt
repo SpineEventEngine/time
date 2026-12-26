@@ -15,7 +15,9 @@
 package io.spine.gradle.publish
 
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.spine.gradle.git.Git
 import io.spine.gradle.git.commitAll
 import io.spine.gradle.git.commitStaged
@@ -23,6 +25,7 @@ import io.spine.gradle.git.head
 import io.spine.gradle.git.init
 import io.spine.gradle.git.setRemoteBranch
 import java.io.File
+import java.util.zip.ZipFile
 import org.gradle.testkit.runner.GradleRunner
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.DisplayName
@@ -75,22 +78,36 @@ internal class VersionGroupsIgTest {
     inner class `in a local build` {
 
         @Test
-        fun `publish only the group with a new version`() {
+        fun `publish only the group with a new version to the remote repository`() {
             write("lib/src/main/resources/code.txt", "new")
             setVersions(lib = NEW, plugin = OLD)
 
             gradle("publishToMavenLocal", "publish").build()
 
-            publishedIn(mavenLocal) shouldBe setOf("lib:$NEW")
+            publishedIn(mavenLocal) shouldBe setOf("lib:$NEW", "plugin:$OLD")
             publishedIn(remote) shouldBe setOf("lib:$NEW")
         }
 
         @Test
-        fun `publish nothing if no version changes`() {
-            gradle("publishToMavenLocal", "publish").build()
+        fun `publish only to Maven Local if no version changes`() {
+            val output = gradle("publishToMavenLocal", "publish").build().output
 
-            publishedIn(mavenLocal) shouldBe emptySet()
+            output shouldContain "Not publishing: `lib`"
+            publishedIn(mavenLocal) shouldBe setOf("lib:$OLD", "plugin:$OLD")
             publishedIn(remote) shouldBe emptySet()
+        }
+
+        @Test
+        fun `replace the artifacts of the same version in Maven Local`() {
+            val dir = mavenLocal.resolve("io/spine/sample/lib/$OLD")
+            dir.mkdirs()
+            val jar = dir.resolve("lib-$OLD.jar")
+            jar.writeText("stale")
+
+            val output = gradle("publishToMavenLocal").build().output
+
+            output shouldNotContain "Not publishing"
+            ZipFile(jar).use { it.getEntry("code.txt") shouldNotBe null }
         }
 
         @Test
@@ -268,9 +285,9 @@ internal class VersionGroupsIgTest {
         fun `compare with a release line`() {
             pushChangeTo("2.x-jdk8-master")
 
-            val output = gradle("publishToMavenLocal").build().output
+            gradle("publishToMavenLocal").build()
 
-            output shouldContain "Not publishing: `lib`"
+            publishedIn(mavenLocal) shouldBe setOf("lib:$OLD", "plugin:$OLD")
         }
     }
 
@@ -401,6 +418,17 @@ internal class VersionGroupsIgTest {
             gradle("publish", env = pushEvent(before)).build()
 
             publishedIn(remote) shouldBe setOf("plugin:$NEW")
+        }
+
+        @Test
+        fun `not publish a group of the same version to Maven Local`() {
+            val before = git.head()
+            setVersions(lib = OLD, plugin = NEW)
+            git.commitAll()
+
+            gradle("publishToMavenLocal", env = pushEvent(before)).build()
+
+            publishedIn(mavenLocal) shouldBe setOf("plugin:$NEW")
         }
 
         @Test

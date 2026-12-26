@@ -31,12 +31,13 @@ Each part is judged on its own:
 
 | Code of the part | Its version | Result |
 |---|---|---|
-| unchanged | unchanged | not published, not an error |
+| unchanged | unchanged | not published remotely, not an error |
 | changed | advanced | published |
 | changed | unchanged | **the check fails** |
 | unchanged | advanced | published (a release, or new dependencies) |
 
-If both parts change, both versions must advance. If neither does, nothing is published.
+If both parts change, both versions must advance. If neither does, nothing is published remotely.
+Local builds publish both parts to Maven Local anyway, e.g., to debug `master` without a new version.
 There is **no `versionToPublish`**, not even as an alias.
 
 `validation-tests` publishes nothing, so it belongs to no part, and its changes need no bump.
@@ -70,8 +71,9 @@ A version *advanced* if it differs from the one in `version.gradle.kts` of the b
 - `Version Guard` on CI: `origin/<base>`, which the workflow fetches;
 - local build: the closest merge base with `origin/master`, `origin/main`, or a release line.
 
-For a part that did not advance, all publishing tasks are disabled, to remote repositories and to
-Maven Local. The integration tests then take that part from the registry, as users do.
+For a part that did not advance, publishing to remote repositories is disabled. On CI, so is
+publishing to Maven Local: the integration tests take that part from the registry, as users do.
+A local build publishes it to Maven Local, replacing a stale copy, if its code has not changed.
 If the base is unknown (e.g. the Ubuntu build of a PR), everything stays enabled as now, and
 `publicationState` still stops a push that would overwrite something.
 
